@@ -4602,3 +4602,24 @@ a darabszám változik — új kört indít), vagy a Cím-emoji mező kiüríté
 A plakát (`docs/otp_gala_bingo_utmutato.png`) is mikrofon nélkül készült újra.
 Teszt: `bingo_sets_test.js` 5c. blokk (pv:4 + üres emoji; élő OTP szett 🎤-mal → visszatöltés után
 a fejlécben nincs mikrofon).
+
+## DNR a tortán: képek az estékről (v10.481)
+Az Alkalmak listán minden este kártyáján „📷 Képek az estéről · N" sor (`data-torta-photos`), alatta
+vízszintes bélyeg-csík (`data-torta-thumb`), koppintásra teljes képernyős nézegető
+(`TortaPhotoViewer`, modul-szintű — `data-torta-viewer`, lapozás ‹ › / húzás / ← →, Esc zár).
+- **Ki tölthet fel:** az este RÉSZTVEVŐI (`tortaParticipantIds` = a házigazda-páros + a két
+  vendégpáros), és csak `canEdit` mellett (kódvédelemnél feloldás után). **Mindenki látja** a
+  képeket — a kívülálló is. Több kép egyszerre (`multiple`), **egymás után** töltődnek fel
+  (párhuzamosan egy telefon memóriája elfogyhat — mint a Reveal-nél).
+- **⚠️ KÉT gyűjtemény:** `tortaPhotos/<id> = { ev, th, w, h, at, by, name }` — a bélyeg
+  (`TORTA_THUMB_SIDE` = 420 px, ≈15–30 KB) + meta, ezt figyeli a képernyő (csak Tortán módban);
+  `tortaPhotoFull/<ugyanaz az id> = { ev, src }` — a teljes kép (`revealCompress`, ≤ 900 000
+  karakter), CSAK a nézegetőben, megnyitáskor töltődik le (`_tortaFullCache`). Így 50 kép sem
+  tölt le 50 teljes fotót a lista megnyitásakor. A teljes kép íródik ELŐBB, így a listában csak
+  olyan bélyeg jelenik meg, aminek megvan a párja.
+- **Törlés:** csak a SAJÁT kép (`by === who`), két lépésben (`data-torta-photodel` ask → confirm),
+  mindkét gyűjteményből.
+- ⚠️ A Firestore-szabályoknak a `tortaPhotos` ÉS a `tortaPhotoFull` gyűjteményt is engedniük kell.
+Teszt: `node tests/torta_photos_test.js` (feltöltés két gyűjteménybe azonos id-vel; a bélyeg kicsi és
+a listában nincs teljes kép; vendég is tölthet, kívülálló csak néz; a nézegető a teljes képet tölti
+és lapoz; csak a saját kép törölhető, két lépésben; kontroll: kódvédelemnél nincs feltöltés).
