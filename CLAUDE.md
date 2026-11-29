@@ -4644,3 +4644,18 @@ A Gender Reveal darabolt útján megy (Storage SDK nincs): `tortaVideoPart/<id>_
 Teszt: `torta_photos_test.js` 7. blokk (valódi webm: meta + 1 darab + poszterkocka; 1,5 MB → 3 darab < 1 MB;
 dekódolhatatlan is felmegy; 101 MB → hiba, semmi nem íródik; a nézegető Blob-URL-ből lejátssza; törléskor a
 darabok is eltűnnek).
+
+### Feltöltés csak az este napján + rögzített e-mail a kódkérésnél (v10.483)
+**Kép/videó csak az este NAPJÁN** tölthető fel: `tortaUploadWindow(ev)` = a nap 0:00-tól **másnap reggel
+6-ig** (`TORTA_UPLOAD_GRACE_H` — egy 19 órás este éjfél után is tart), `tortaUploadOpen(ev, now)`. Időpont
+nélkül nem. Előtte/utána a résztvevő üzenetet lát (`data-torta-photoclosed`: „…az este napján lehet
+(december 2.)" / „A feltöltés lezárult"), a kívülálló nem; a meglévő képek mindig látszanak. ⚠️ A rejtett
+fájl-mező **maga is ellenőriz** — egy nyitva felejtett képernyő a zárás után se töltsön fel.
+
+**A kódos védelem e-mailje KÖTÖTT** (`boundEmail` = az admin profil-e-mailje, vagy ha nincs, az első
+kódkéréskor megadott cím a `config/tippAuth`-ban). Kötött cím mellett **nincs e-mail mező**, csak a
+maszkolt cím (`data-gate-email-locked`, `bohMaskEmail` → `s******e@gmail.com`), és a „Kód kérése /
+Újraküldés" MINDIG oda küld. ⚠️ Ok: eddig bárki kiválaszthatta más profilját, beírhatta a saját címét, és
+az „Újraküldés" a MEGLÉVŐ kódot az ő címére küldte — azaz átvehette a szerkesztést. A profil-e-mailt a kód
+csak az ELSŐ kötéskor írja (meglévőt soha). Cím cseréje: Admin → Profilok (a profil-e-mail elsőbbséget kap).
+Teszt: `torta_photos_test.js` 8. blokk, `node tests/codegate_email_test.js`.

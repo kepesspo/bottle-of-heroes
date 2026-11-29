@@ -35261,7 +35261,7 @@ window.bohFloat = function (el, text, color) {
 
 
 // ─── Theme (Polished · Mint) ───────────────────────────────────
-const APP_VERSION = 'v10.482';
+const APP_VERSION = 'v10.483';
 
 // ── Service Worker: cache az azonnali indításhoz (csak http/https alatt) ──
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
@@ -41931,6 +41931,18 @@ function tortaParticipantIds(ev, teams) {
   tortaGuestIds(ev, teams).forEach(pid => { if (!out.includes(pid)) out.push(pid); });
   return out;
 }
+// v10.483: feltölteni CSAK az este napján lehet — a nap elejétől másnap reggel 6-ig (egy 19 órás este
+// éjfél után is tart). Dátum nélkül („Időpont később") nem. A dátum datetime-local (helyi idő).
+const TORTA_UPLOAD_GRACE_H = 6;
+function tortaUploadWindow(ev) {
+  const t = ev && ev.date ? Date.parse(ev.date) : NaN;
+  if (!isFinite(t)) return null;
+  const d = new Date(t); d.setHours(0, 0, 0, 0);
+  const start = d.getTime();
+  const e = new Date(start); e.setDate(e.getDate() + 1); e.setHours(TORTA_UPLOAD_GRACE_H, 0, 0, 0);
+  return { start, end: e.getTime() };
+}
+function tortaUploadOpen(ev, now) { const w = tortaUploadWindow(ev); const t = now == null ? Date.now() : now; return !!(w && t >= w.start && t < w.end); }
 function tortaMakeThumb(file) {
   return revealLoadImage(file).then(img => {
     const W = img.width || img.naturalWidth, H = img.height || img.naturalHeight;
@@ -42541,6 +42553,12 @@ function TortaDrawShow({ draw, teams, profiles, history, isAdmin, skipAnim, onCl
 
 // v10.472: a Bingó-vendégek színe (sorban osztva) — a kezdőbetűs korong háttere
 const BINGO_GUEST_COLORS = ['#E07A5F', '#4FC2A0', '#A78BFA', '#5BA0DB', '#F2A93B', '#E86A92', '#3FA7A0', '#8C7AE6'];
+// v10.483: e-mail maszkolva (bárki kiválaszthat egy profilt — a teljes címet ne lássa más): s****k@gmail.com
+function bohMaskEmail(e) {
+  e = String(e || '').trim(); const at = e.lastIndexOf('@'); if (at < 1) return e;
+  const u = e.slice(0, at), d = e.slice(at);
+  return (u.length <= 2 ? u[0] + '*' : u[0] + '*'.repeat(Math.min(6, u.length - 2)) + u[u.length - 1]) + d;
+}
 function BingoScreen({ go, deepLink, app }) {
   // v10.419: három külön app UGYANEZZEL a képernyővel. A „Ki vagy?" apponként
   // megjegyezve; az új appok első nyitáskor a régi közös választást veszik át.
@@ -42731,6 +42749,9 @@ function BingoScreen({ go, deepLink, app }) {
   const authRec = who ? tippAuth[who] : null;
   const storedCode = who ? (() => { try { return localStorage.getItem('boh_tipp_code_' + who) || ''; } catch(e) { return ''; } })() : '';
   const unlocked = !requireCode || !!(authRec && authRec.code && storedCode && storedCode.toUpperCase() === String(authRec.code).toUpperCase());
+  // v10.483: a kódot a profilhoz KÖTÖTT címre küldjük — az admin által beállított profil-e-mail, vagy az
+  // első kódkéréskor megadott cím. Ezt a felületen nem lehet átírni; csere csak az Admin → Profilok alatt.
+  const boundEmail = String((whoProf && whoProf.email) || (authRec && authRec.email) || '').trim();
   const genCode = () => { let s = ''; const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; for (let i = 0; i < 6; i++) s += A[Math.floor(Math.random() * A.length)]; return s; };
   const sendCodeMail = (to, code) => {
     if (!mailUrl) return Promise.resolve();
@@ -42738,13 +42759,14 @@ function BingoScreen({ go, deepLink, app }) {
     return fetch(mailUrl, { method: 'POST', mode: 'no-cors', body: JSON.stringify(payload) }).catch(() => {});
   };
   const requestCode = () => {
-    const email = gateEmail.trim();
+    const email = boundEmail || gateEmail.trim();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { setGateErr('Adj meg egy érvényes e-mail címet.'); return; }
     if (!mailUrl) { setGateErr('Az e-mail küldés még nincs beállítva (admin).'); return; }
     setGateErr(''); setGateSending(true);
     const code = (authRec && authRec.code) ? authRec.code : genCode();
     const rec = { email, code, at: Date.now() };
-    if (db && (!whoProf || whoProf.email !== email)) window.bohColl('profiles').doc(who).set({ email }, { merge: true }).catch(() => {});
+    // csak az ELSŐ kötéskor írjuk a profilba — egy meglévő címet soha nem írunk felül
+    if (db && !boundEmail && !String((whoProf && whoProf.email) || '').trim()) window.bohColl('profiles').doc(who).set({ email }, { merge: true }).catch(() => {});
     const done = () => { setGateSending(false); setGateSent(true); };
     if (db) db.collection('config').doc('tippAuth').set({ [who]: rec }, { merge: true }).then(() => sendCodeMail(email, code)).then(done).catch(() => { sendCodeMail(email, code).finally(done); });
     else { sendCodeMail(email, code).finally(done); }
@@ -42756,10 +42778,6 @@ function BingoScreen({ go, deepLink, app }) {
     try { localStorage.setItem('boh_tipp_code_' + who, c); } catch(e) {}
     setGateErr(''); setGateCode(''); setUnlockTick(t => t + 1);
   };
-  React.useEffect(() => {
-    const em = (authRec && authRec.email) || (whoProf && whoProf.email) || '';
-    if (em && !gateEmail) setGateEmail(em);
-  }, [who, whoProf && whoProf.email, authRec && authRec.email]);
 
   const canEdit = who && (!requireCode || unlocked);
   const writeTip = next => {
@@ -42960,14 +42978,24 @@ function BingoScreen({ go, deepLink, app }) {
         <span style={{ fontSize:18, lineHeight:1 }}>🔒</span>
         <span style={{ fontFamily:T.font, fontWeight:900, fontSize:14, color:T.ink }}>Kód kell a szerkesztéshez</span>
       </div>
-      <div style={{ fontFamily:T.font, fontSize:12, color:T.inkSoft, lineHeight:1.5, marginBottom:11 }}>Add meg az e-mail címed — küldünk egy egyedi kódot, amivel csak te tudod szerkeszteni {what}.</div>
+      <div style={{ fontFamily:T.font, fontSize:12, color:T.inkSoft, lineHeight:1.5, marginBottom:11 }}>{boundEmail
+        ? <React.Fragment>A profilodhoz tartozó e-mail címre küldünk egy egyedi kódot, amivel csak te tudod szerkeszteni {what}.</React.Fragment>
+        : <React.Fragment>Add meg az e-mail címed — küldünk egy egyedi kódot, amivel csak te tudod szerkeszteni {what}. ⚠️ Az első kód után a cím a profilodhoz kötődik, és itt már nem írható át.</React.Fragment>}</div>
       {gateSent && (
-        <div style={{ fontFamily:T.font, fontWeight:800, fontSize:12, color:T.mintDeep || T.mint, background:T.mintSoft, borderRadius:10, padding:'9px 11px', marginBottom:10 }}>✉️ Elküldtük a kódot ide: {gateEmail || (authRec && authRec.email) || ''}. Nézd meg a postafiókod (a Spam mappát is)!</div>
+        <div data-gate-sent style={{ fontFamily:T.font, fontWeight:800, fontSize:12, color:T.mintDeep || T.mint, background:T.mintSoft, borderRadius:10, padding:'9px 11px', marginBottom:10 }}>✉️ Elküldtük a kódot ide: {bohMaskEmail(boundEmail || gateEmail)}. Nézd meg a postafiókod (a Spam mappát is)!</div>
       )}
-      <div style={{ display:'flex', gap:7, marginBottom:9 }}>
-        <input value={gateEmail} onChange={e => { setGateEmail(e.target.value); setGateErr(''); }} placeholder="pl. te@email.hu" type="email" style={{ flex:1, minWidth:0, boxSizing:'border-box', padding:'11px 12px', borderRadius:11, border:`1.5px solid ${T.border}`, background:T.bg, fontFamily:T.font, fontSize:14, color:T.ink, outline:'none' }} />
-        <button onClick={requestCode} disabled={gateSending} style={{ padding:'11px 14px', borderRadius:11, border:'none', background:T.mint, color:'#fff', fontFamily:T.font, fontWeight:900, fontSize:13, cursor:'pointer', flexShrink:0, opacity: gateSending ? 0.6 : 1 }}>{gateSending ? '…' : (authRec ? 'Újraküldés' : 'Kód kérése')}</button>
+      <div style={{ display:'flex', gap:7, marginBottom: boundEmail ? 4 : 9 }}>
+        {boundEmail ? (
+          <div data-gate-email-locked title="A cím a profilhoz kötött" style={{ flex:1, minWidth:0, boxSizing:'border-box', padding:'11px 12px', borderRadius:11, border:`1.5px dashed ${T.border}`, background:T.surfaceMuted || T.bg, fontFamily:T.font, fontWeight:800, fontSize:14, color:T.inkSoft, display:'flex', alignItems:'center', gap:7, overflow:'hidden' }}>
+            <span aria-hidden="true" style={{ fontSize:13, flexShrink:0 }}>🔒</span>
+            <span style={{ overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{bohMaskEmail(boundEmail)}</span>
+          </div>
+        ) : (
+          <input data-gate-email value={gateEmail} onChange={e => { setGateEmail(e.target.value); setGateErr(''); }} placeholder="pl. te@email.hu" type="email" style={{ flex:1, minWidth:0, boxSizing:'border-box', padding:'11px 12px', borderRadius:11, border:`1.5px solid ${T.border}`, background:T.surfaceMuted || T.bg, fontFamily:T.font, fontSize:14, color:T.ink, outline:'none' }} />
+        )}
+        <button data-gate-request onClick={requestCode} disabled={gateSending} style={{ padding:'11px 14px', borderRadius:11, border:'none', background:T.mint, color:'#fff', fontFamily:T.font, fontWeight:900, fontSize:13, cursor:'pointer', flexShrink:0, opacity: gateSending ? 0.6 : 1 }}>{gateSending ? '…' : (authRec ? 'Újraküldés' : 'Kód kérése')}</button>
       </div>
+      {boundEmail && <div data-gate-email-note style={{ fontFamily:T.font, fontWeight:700, fontSize:10.5, color:T.inkMute, margin:'0 2px 9px' }}>Nem a te címed, vagy megváltozott? Szólj az adminnak.</div>}
       <div style={{ display:'flex', alignItems:'center', gap:8, margin:'4px 0 9px' }}>
         <div style={{ flex:1, height:1, background:T.border }} />
         <span style={{ fontFamily:T.font, fontWeight:700, fontSize:10.5, color:T.inkMute }}>Már van kódod?</span>
@@ -43283,8 +43311,14 @@ function BingoScreen({ go, deepLink, app }) {
                         {/* v10.481: képek az estéről — a résztvevők töltenek fel, mindenki látja */}
                         {(() => {
                           const evPh = tortaPhotos.filter(p => p.ev === ev.id);
-                          const canUp = !!(canEdit && tortaParticipantIds(ev, tortaTeams).includes(who));
-                          if (!evPh.length && !canUp) return null;
+                          const isPart = !!(canEdit && tortaParticipantIds(ev, tortaTeams).includes(who));
+                          const upWin = tortaUploadWindow(ev);
+                          const canUp = isPart && tortaUploadOpen(ev, now);
+                          // a résztvevő látja, mikor nyílik / mikor zárult — a kívülálló csak a képeket
+                          const upNote = isPart && !canUp ? (!upWin ? 'Feltölteni az este napján lehet (még nincs időpont).'
+                            : now < upWin.start ? `Feltölteni az este napján lehet (${new Date(upWin.start).toLocaleDateString('hu-HU', { month:'long', day:'numeric' })}).`
+                            : 'A feltöltés lezárult (az este napján lehetett).') : '';
+                          if (!evPh.length && !isPart) return null;
                           const busy = photoBusy && photoBusy.ev === ev.id;
                           return (
                             <div data-torta-photos={ev.id} style={{ marginTop:10, paddingTop:10, borderTop:`1px solid ${T.inkMute}1f` }}>
@@ -43316,6 +43350,7 @@ function BingoScreen({ go, deepLink, app }) {
                                   ))}
                                 </div>
                               )}
+                              {upNote && <div data-torta-photoclosed style={{ fontFamily:T.font, fontWeight:700, fontSize:11, color:T.inkMute, marginTop: evPh.length ? 6 : 4 }}>{upNote}</div>}
                               {photoErr && photoErr.ev === ev.id && <div data-torta-photoerr style={{ fontFamily:T.font, fontWeight:700, fontSize:11, color:T.coral, marginTop:6 }}>{photoErr.msg}</div>}
                             </div>
                           );
@@ -43331,6 +43366,8 @@ function BingoScreen({ go, deepLink, app }) {
               onChange={e => {
                 const files = Array.from(e.target.files || []); e.target.value = '';
                 const evId = photoTargetRef.current; if (!files.length || !evId) return;
+                const evObj = tortaEvenings.find(x => x.id === evId);
+                if (!tortaUploadOpen(evObj, Date.now())) { setPhotoErr({ ev: evId, msg: 'Feltölteni csak az este napján lehet.' }); return; }
                 const nm = (whoProf && whoProf.name) || '';
                 let done = 0, bad = 0; const msgs = [];
                 setPhotoBusy({ ev: evId, done: 0, n: files.length });

@@ -6,6 +6,8 @@
 //  4) nézegető: a koppintott képen nyílik, a teljes képet tölti be, lapoz, Esc bezárja
 //  5) törlés: csak a saját képet, két lépésben; mindkét gyűjteményből eltűnik
 //  6) kontroll: kódvédelemnél (feloldás nélkül) nincs feltöltés gomb
+//  8) v10.483 — feltölteni CSAK az este napján (másnap 6-ig): előtte/utána/dátum nélkül nincs gomb,
+//     a résztvevő üzenetet lát, a kívülálló nem; a mező maga is ellenőriz
 //  7) v10.482 — videó: darabolva a `tortaVideoPart`-ba, a meta (poszterkocka, hossz, darabszám)
 //     a `tortaPhotos`-ba; dekódolhatatlan videó bélyeg nélkül is felmegy; 100 MB fölött hiba és
 //     semmi nem íródik; a nézegető összerakja és lejátssza; törléskor a darabok is eltűnnek
@@ -21,13 +23,15 @@ const PROFILES = [
   { id:'p4', name:'Luca',  color:'#F4C95A' }, { id:'p5', name:'Béla',  color:'#98A2B3' },
   { id:'p6', name:'Dóri',  color:'#E0A050' }, { id:'p7', name:'Geri',  color:'#50A0E0' },
 ];
+const pad = n => String(n).padStart(2, '0');
+const dayStr = (off, hh) => { const d = new Date(); d.setDate(d.getDate() + off); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${hh}`; };
 const CFG = {
   enabled: true, mode: 'torta', tortaTitle: 'DNR a tortán', tippRequireCode: false,
   tortaTeams: [
     { id:'tA', name:'Csapat A', members:['p0','p1'] }, { id:'tB', name:'Csapat B', members:['p2','p3'] },
     { id:'tC', name:'Csapat C', members:['p4','p5'] }, { id:'tD', name:'Csapat D', members:['p6','p7'] },
   ],
-  tortaEvenings: [ { id:'e1', date:'2026-10-10T19:00', hostId:'tA', guestIds:['tB','tC'], locked:false } ],
+  tortaEvenings: [ { id:'e1', date:dayStr(0, '19:00'), hostId:'tA', guestIds:['tB','tC'], locked:false } ],
 };
 const IMG = ROOT + '/assets/dnr_reveal_app.png';
 const mountAs = (p, who) => p.evaluate(who => {
@@ -165,6 +169,33 @@ const upload = async (p, files) => {
   st = await store(p);
   ok(!st.meta[vId] && !Object.values(st.parts).some(x => x.vid === vId) && Object.values(st.parts).some(x => x.vid === bId), 'a videó törlésekor a meta ÉS a darabjai eltűnnek (a másik videóé marad)');
   await p.keyboard.press('Escape'); await p.waitForTimeout(200);
+
+  console.log('\n===== 8. CSAK AZ ESTE NAPJÁN =====');
+  const setDate = (dt) => p.evaluate(dt => { const c = window.__fbStore.config.bingoConfig; c.tortaEvenings[0].date = dt; return firebase.firestore().collection('config').doc('bingoConfig').set(JSON.parse(JSON.stringify(c))); }, dt);
+  const look = async who => { await mountAs(p, who); await p.waitForTimeout(800); return p.evaluate(() => ({ add: !!document.querySelector('[data-torta-photoadd="e1"]'), note: (document.querySelector('[data-torta-photoclosed]') || {}).textContent || '', thumbs: document.querySelectorAll('[data-torta-thumb]').length })); };
+  let w;
+  await setDate(dayStr(0, '00:30')); w = await look('p0');
+  ok(w.add && !w.note, 'az este napján (akár reggeli időponttal is) van feltöltés gomb', JSON.stringify(w));
+  await setDate(dayStr(-1, '19:00'));
+  const late = await p.evaluate(() => new Date().getHours());
+  w = await look('p0');
+  ok(late < 6 ? w.add : (!w.add && /lezárult/.test(w.note)), late < 6 ? 'tegnapi este: hajnali 6-ig még tölthető' : 'tegnapi este (6 óra után): NINCS gomb, „A feltöltés lezárult"', JSON.stringify(w));
+  ok(w.thumbs >= 3, 'a már feltöltött képek továbbra is látszanak', w.thumbs);
+  await setDate(dayStr(3, '19:00')); w = await look('p0');
+  ok(!w.add && /este napján lehet \(/.test(w.note), 'jövőbeli este: nincs gomb, kiírja a napot', JSON.stringify(w));
+  await setDate(''); w = await look('p0');
+  ok(!w.add && /még nincs időpont/.test(w.note), 'időpont nélkül: nincs gomb', JSON.stringify(w));
+  w = await look('p6');
+  ok(!w.add && !w.note, 'a kívülálló nem kap üzenetet sem', JSON.stringify(w));
+  // nyitva felejtett képernyő: a gomb még kint, közben az időpont elmúlik → a mező maga is elutasít
+  await setDate(dayStr(0, '19:00')); await mountAs(p, 'p0'); await p.waitForTimeout(800);
+  const nMeta = Object.keys((await store(p)).meta).length;
+  const [fc8] = await Promise.all([p.waitForEvent('filechooser'), p.click('[data-torta-photoadd="e1"]')]);
+  await p.evaluate(() => { const c = window.__fbStore.config.bingoConfig; c.tortaEvenings[0].date = '2020-01-01T19:00'; firebase.firestore().collection('config').doc('bingoConfig').set(JSON.parse(JSON.stringify(c))); });
+  await p.waitForTimeout(400);
+  await fc8.setFiles([IMG]); await p.waitForTimeout(1500);
+  ok(Object.keys((await store(p)).meta).length === nMeta, '⚠️ ha közben lezárult, a mező sem tölt fel', await p.evaluate(() => (document.querySelector('[data-torta-photoerr]') || {}).textContent || ''));
+  await setDate(dayStr(0, '19:00'));
 
   console.log('\n===== 6. KONTROLL: KÓDVÉDELEM FELOLDÁS NÉLKÜL =====');
   await p.evaluate(() => firebase.firestore().collection('config').doc('bingoConfig').set({ tippRequireCode: true }, { merge: true }));
