@@ -35261,7 +35261,7 @@ window.bohFloat = function (el, text, color) {
 
 
 // ─── Theme (Polished · Mint) ───────────────────────────────────
-const APP_VERSION = 'v10.486';
+const APP_VERSION = 'v10.487';
 
 // ── Service Worker: cache az azonnali indításhoz (csak http/https alatt) ──
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
@@ -42958,13 +42958,19 @@ function BingoScreen({ go, deepLink, app }) {
     (tortaDraw.status === 'accepted' && keepOpenId === tortaDraw.id));
   const liveDrawSkip = !!tortaDraw && (replayDraw || tortaDraw.id === drawInitRef.current);
 
-  const tortaStandings = tortaTeams.map(tm => {
+  // ⚠️ v10.487: a házigazda a SAJÁT, még le nem zárt estéjének pontját nem látja (belépve sem).
+  const ownHostHide = ev => !!(mode === 'torta' && myTortaTeam && ev && ev.hostId === myTortaTeam.id && !ev.locked);
+  const myHostHidden = tortaEvenings.some(ownHostHide);
+  const tortaStandingsAll = tortaTeams.map(tm => {
     const hosted = tortaEvenings.filter(ev => ev.hostId === tm.id);
     const pts = hosted.reduce((s, ev) => s + tortaEveningTotal(ev, tortaTeams, tortaScores).pts, 0);
     return { tm, pts, hosted: hosted.length };
   }).filter(x => x.hosted > 0).sort((a, b) => b.pts - a.pts);
+  // a saját csapat kikerül a sorrendből (a helyezés elárulná az állást), és alul, 🔒-tel áll
+  const myHiddenRow = myHostHidden ? tortaStandingsAll.find(x => x.tm.id === myTortaTeam.id) || null : null;
+  const tortaStandings = myHiddenRow ? tortaStandingsAll.filter(x => x !== myHiddenRow) : tortaStandingsAll;
   const tortaMedal = {};
-  tortaStandings.slice(0, 3).forEach((x, i) => { if (x.pts > 0) tortaMedal[x.tm.id] = ['🥇','🥈','🥉'][i]; });
+  if (!myHiddenRow) tortaStandings.slice(0, 3).forEach((x, i) => { if (x.pts > 0) tortaMedal[x.tm.id] = ['🥇','🥈','🥉'][i]; });
   const teamMembers = tm => (tm && Array.isArray(tm.members) ? tm.members : []).map(pid => profiles.find(p => p.id === pid)).filter(Boolean);
 
   const Avatar = ({ pr, size }) => (
@@ -43281,7 +43287,7 @@ function BingoScreen({ go, deepLink, app }) {
                   <div style={{ fontFamily:T.font, fontWeight:800, fontSize:11, color:T.inkSoft, textTransform:'uppercase', letterSpacing:'0.06em', marginBottom:9 }}>🏆 {tortaTitle} ranglista</div>
                   {tortaHide ? (
                     <div data-torta-rank-locked style={{ fontFamily:T.font, fontWeight:700, fontSize:12, color:T.inkMute }}>🔒 A ranglista belépés után látszik.</div>
-                  ) : tortaStandings.length === 0 ? (
+                  ) : tortaStandings.length === 0 && !myHiddenRow ? (
                     <div style={{ fontFamily:T.font, fontSize:12, color:T.inkMute }}>Még nincs házigazda-alkalom.</div>
                   ) : (
                     <div style={{ display:'flex', flexDirection:'column', gap:5 }}>
@@ -43294,6 +43300,15 @@ function BingoScreen({ go, deepLink, app }) {
                           <span data-torta-pts style={{ fontFamily:T.font, fontWeight:900, fontSize:13, color:T.coral }}>{pts}</span>
                         </div>
                       ))}
+                      {myHiddenRow && (
+                        <div data-torta-team={myHiddenRow.tm.id} data-torta-myhidden style={{ display:'flex', alignItems:'center', gap:8, background:T.mintSoft, borderRadius:10, padding:'6px 8px' }}>
+                          <span style={{ fontFamily:T.font, fontWeight:800, fontSize:13, color:T.inkMute, width:22, textAlign:'center', flexShrink:0 }}>–</span>
+                          <div style={{ display:'flex', flexShrink:0 }}>{teamMembers(myHiddenRow.tm).map((pr, j) => <div key={pr.id} style={{ marginLeft: j ? -7 : 0, borderRadius:'50%', border:`2px solid ${T.surface}` }}><Avatar pr={pr} size={22} /></div>)}</div>
+                          <span style={{ fontFamily:T.font, fontWeight:800, fontSize:12.5, color:T.ink, flex:1, minWidth:0, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{myHiddenRow.tm.name}</span>
+                          <span aria-label="Rejtve a lezárásig" style={{ fontSize:13 }}>🔒</span>
+                        </div>
+                      )}
+                      {myHiddenRow && <div data-torta-myhidden-note style={{ fontFamily:T.font, fontWeight:700, fontSize:10.5, color:T.inkMute, lineHeight:1.4, margin:'2px 4px 0' }}>A ti pontotok az estétek lezárása után látszik — addig a helyezés nélkületek számolódik.</div>}
                     </div>
                   )}
                 </div>
@@ -43316,11 +43331,12 @@ function BingoScreen({ go, deepLink, app }) {
                         <div style={{ display:'flex', alignItems:'center', gap:8 }}>
                           <span style={{ fontSize:15 }}>🏠</span>
                           <span style={{ fontFamily:T.font, fontWeight:900, fontSize:14, color:T.ink, flex:1, minWidth:0, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{host ? host.name : '?'}</span>
-                          {tortaHide ? <span data-torta-evtotal-locked aria-label="A pont belépés után látszik" style={{ fontSize:13, flexShrink:0 }}>🔒</span>
+                          {(tortaHide || ownHostHide(ev)) ? <span data-torta-evtotal-locked aria-label="A pont még rejtve" style={{ fontSize:13, flexShrink:0 }}>🔒</span>
                             : <span data-torta-evtotal style={{ fontFamily:T.font, fontWeight:900, fontSize:14, color:T.coral, flexShrink:0 }}>{tot.pts} / {TORTA_EVENING_MAX}</span>}
                         </div>
                         <div style={{ fontFamily:T.font, fontSize:11, color:T.inkSoft, marginTop:3 }}>Vendégek: {guestTeams.map(t => t.name).join(' · ') || '—'} · {tot.done}/{tot.guests} értékelt</div>
-                        {!tortaHide && tot.started > 0 && (
+                        {!tortaHide && ownHostHide(ev) && <div data-torta-ownhost-note style={{ fontFamily:T.font, fontWeight:700, fontSize:10.5, color:T.inkMute, marginTop:4 }}>Ti vagytok a házigazdák — a pontokat az este lezárása után látjátok.</div>}
+                        {!tortaHide && !ownHostHide(ev) && tot.started > 0 && (
                           <div style={{ display:'flex', flexWrap:'wrap', gap:'5px 12px', marginTop:8, paddingTop:8, borderTop:`1px solid ${T.inkMute}1f` }}>
                             {tortaGuestIds(ev, tortaTeams).filter(pid => tortaRatingSum(sc[pid]) > 0).map(pid => {
                               const pr = profiles.find(p => p.id === pid);

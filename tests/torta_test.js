@@ -159,25 +159,25 @@ const setCfg = (p, patch) => p.evaluate(patch => firebase.firestore().collection
   ok(h7.rankLocked && h7.pts === 0, 'kód nélkül a ranglista pontjai rejtve');
   ok(h7.evtot === 0 && h7.evLocked > 0 && !h7.guestCard, 'kód nélkül az esték összpontja és a pontozó kártya rejtve');
   ok(!/\b8\b.*\/ 200|\d+ \/ 200/.test(await txt(p)), 'a szövegben sehol nincs „N / 200" pont');
-  // kontroll: belépve a HÁZIGAZDA is mindent lát
+  // kontroll: belépve egy VENDÉG mindent lát (a házigazda a saját estéjét nem — 7d)
   await p.evaluate(() => { window.__noAutoUnlock = false; });
-  await mountAs(p, 'p0'); await p.waitForTimeout(900);
+  await mountAs(p, 'p2'); await p.waitForTimeout(900);
   const h7b = await p.evaluate(() => ({ gate: /Kód kell a szerkesztéshez/.test(document.getElementById('__b').innerText), pts: document.querySelectorAll('[data-torta-pts]').length, evtot: (document.querySelector('[data-torta-evtotal]') || {}).textContent || '' }));
-  ok(!h7b.gate && h7b.pts > 0 && /\d+ \/ 200/.test(h7b.evtot), 'kontroll: kóddal belépve a házigazda is látja a ranglistát és az este pontját', JSON.stringify(h7b));
+  ok(!h7b.gate && h7b.pts > 0 && /\d+ \/ 200/.test(h7b.evtot), 'kontroll: kóddal belépve a vendég látja a ranglistát és az este pontját', JSON.stringify(h7b));
 
   // ── 7c. v10.485: a kódot NEM jegyzi meg — profilváltás, újranyitás, Kilépés után újra kéri ──
   console.log('\n===== 7c. MINDIG KÉRI A KÓDOT =====');
   const st7 = () => p.evaluate(() => ({ gate: !!document.querySelector('[data-gate-code]'), rankLocked: !!document.querySelector('[data-torta-rank-locked]'), pts: document.querySelectorAll('[data-torta-pts]').length, logout: !!document.querySelector('[data-torta-logout]') }));
   let s7 = await st7();
-  ok(!s7.gate && s7.pts > 0 && s7.logout, 'p0 belépve: látja a pontokat, van Kilépés gomb', JSON.stringify(s7));
+  ok(!s7.gate && s7.pts > 0 && s7.logout, 'p2 belépve: látja a pontokat, van Kilépés gomb', JSON.stringify(s7));
   ok(await p.evaluate(() => Object.keys(localStorage).filter(k => /^boh_tipp_code_/.test(k)).length === 0), '⚠️ a Tortán a kódot NEM menti a localStorage-ba');
   await p.evaluate(() => { window.__noAutoUnlock = true; });
   const pick = async id => { await p.evaluate(() => document.querySelector('[data-who-switch]').click()); await p.waitForTimeout(300); await p.evaluate(id => document.querySelector(`[data-who-pick="${id}"]`).click(), id); await p.waitForTimeout(500); };
   await pick('p3'); s7 = await st7();
   ok(s7.gate && s7.rankLocked && s7.pts === 0, '⚠️ másik profilra váltva (ugyanazon a telefonon) kódot kér, a pontok rejtve', JSON.stringify(s7));
-  await pick('p0'); s7 = await st7();
+  await pick('p2'); s7 = await st7();
   ok(s7.gate && s7.rankLocked, '⚠️ vissza a belépett profilra: AZ IS újra kódot kér', JSON.stringify(s7));
-  await mountAs(p, 'p0'); await p.waitForTimeout(800); s7 = await st7();
+  await mountAs(p, 'p2'); await p.waitForTimeout(800); s7 = await st7();
   ok(s7.gate && s7.rankLocked, 'újranyitva is kódot kér', JSON.stringify(s7));
   await p.evaluate(() => { window.__noAutoUnlock = false; }); await p.waitForTimeout(600);
   s7 = await st7();
@@ -185,6 +185,32 @@ const setCfg = (p, patch) => p.evaluate(patch => firebase.firestore().collection
   await p.evaluate(() => { window.__noAutoUnlock = true; document.querySelector('[data-torta-logout]').click(); }); await p.waitForTimeout(400);
   s7 = await st7();
   ok(s7.gate && s7.rankLocked && !s7.logout, 'a Kilépés gomb után újra zárolt', JSON.stringify(s7));
+
+  // ── 7d. v10.487: a házigazda a saját, le nem zárt estéjének pontját NEM látja (belépve sem) ──
+  console.log('\n===== 7d. A HÁZIGAZDA NEM LÁTJA A SAJÁT PONTJÁT =====');
+  await p.evaluate(() => { window.__noAutoUnlock = false; });
+  await setCfg(p, { tortaTeams: CFG.tortaTeams.concat([{ id:'tD', name:'Csapat D', members:[] }]),
+    tortaEvenings: CFG.tortaEvenings.concat([{ id:'e2', date:'2026-10-11T19:00', hostId:'tB', guestIds:['tA','tC'], locked:false }]) });
+  await p.evaluate(() => firebase.firestore().collection('config').doc('tortaScores').set({ e2: { p0: { etel:9, kreativ:9, vendeg:9, elmeny:9, ossz:9 } } }, { merge: true }));
+  const host7 = async () => { await mountAs(p, 'p0'); await p.waitForTimeout(1000); return p.evaluate(() => {
+    const rows = [...document.querySelectorAll('[data-torta-team]')].map(r => ({ id: r.getAttribute('data-torta-team'), hid: r.hasAttribute('data-torta-myhidden'), t: r.innerText.replace(/\s+/g, ' ') }));
+    const e1 = document.querySelector('[data-torta-overview="e1"]'), e2 = document.querySelector('[data-torta-overview="e2"]');
+    return { gate: !!document.querySelector('[data-gate-code]'), rows, note: !!document.querySelector('[data-torta-myhidden-note]'),
+      e1lock: !!(e1 && e1.querySelector('[data-torta-evtotal-locked]')), e1tot: !!(e1 && e1.querySelector('[data-torta-evtotal]')), e1note: !!(e1 && e1.querySelector('[data-torta-ownhost-note]')),
+      e1text: e1 ? e1.innerText : '', e2tot: (e2 && (e2.querySelector('[data-torta-evtotal]') || {}).textContent) || '' };
+  }); };
+  let h = await host7();
+  const own = h.rows.find(r => r.id === 'tA');
+  ok(!h.gate && h.e1lock && !h.e1tot && h.e1note, '⚠️ belépve a házigazda (Sere) a SAJÁT estéjén 🔒-t lát, nem a pontot', JSON.stringify({ e1lock: h.e1lock, e1tot: h.e1tot }));
+  ok(!/\b(8|7|9|6|10) \/|Sere|Kecsi.*\d+$/.test(h.e1text.split('Ti vagytok')[0].split('Vendégek')[1] || '') && !/[0-9]+ \/ 200/.test(h.e1text), 'a saját estén se összpont, se vendégenkénti pont', h.e1text.replace(/\s+/g, ' ').slice(0, 160));
+  ok(own && own.hid && /🔒/.test(own.t) && h.note && h.rows[h.rows.length - 1].id === 'tA', 'a ranglistán a saját csapat 🔒-tel, a lista végén, magyarázattal', JSON.stringify(h.rows));
+  ok(/45 \/ 200/.test(h.e2tot) && h.rows.find(r => r.id === 'tB' && /45/.test(r.t)), 'a MÁSIK estén (ahol vendég) a pontot látja', h.e2tot);
+  // kontroll: a lezárás után a házigazda is látja
+  await setCfg(p, { tortaEvenings: CFG.tortaEvenings.map(e => Object.assign({}, e, { locked: true })).concat([{ id:'e2', date:'2026-10-11T19:00', hostId:'tB', guestIds:['tA','tC'], locked:false }]) });
+  h = await host7();
+  ok(!h.e1lock && h.e1tot && !h.note && !h.rows.some(r => r.hid), 'kontroll: lezárt estén a házigazda is látja a pontját és a helyezését', JSON.stringify({ e1tot: h.e1tot, rows: h.rows.map(r => r.t) }));
+  await setCfg(p, { tortaTeams: CFG.tortaTeams, tortaEvenings: CFG.tortaEvenings });
+  await p.evaluate(() => { window.__noAutoUnlock = true; });   // a 8. blokk a zárt kód-kártyát méri
   await setCfg(p, { tippRequireCode: true });
 
   // ── 8. Tipp mód — a közös gate regresszió ──

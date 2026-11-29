@@ -4691,3 +4691,15 @@ ténylegesen változott (kis/nagybetű-érzéketlenül) — törli a `config/tip
 `FieldValue.delete()`), és a következő kódkérés ÚJ kódot generál az új címre. A mező alatt figyelmeztetés
 (`data-admin-email-reset-note`), ha a cím eltér a mentettől. Csak az e-mail cseréje nullázza, a név nem.
 Teszt: `node tests/profile_email_reset_test.js`.
+
+### ⚠️ A házigazda a SAJÁT estéjének pontját nem látja a lezárásig (v10.487)
+Bejelentés (képpel): belépve a házigazda a saját estéjén is látta a „0 / 200"-at. Ez volt az eredeti kérés
+értelme — a kód (v10.484–485) azért kell, hogy tudjuk, ki néz. `ownHostHide(ev)` = Tortán mód + a belépett
+profil csapata az este házigazdája + az este NINCS lezárva (`locked`). Ilyenkor:
+- az este kártyáján a pont helyén 🔒 (`data-torta-evtotal-locked`), a vendégenkénti pontok nincsenek kint,
+  helyettük „Ti vagytok a házigazdák — a pontokat az este lezárása után látjátok" (`data-torta-ownhost-note`);
+- **a ranglistán a saját csapat kikerül a sorrendből**, és a lista végén, „–" helyezéssel és 🔒-tel áll
+  (`data-torta-myhidden`, alatta `data-torta-myhidden-note`); a többiek helyezése nélkülük számolódik, érem
+  nincs. ⚠️ Nem elég a számot elrejteni: a sorrend és az érem is elárulná az állást.
+Ahol a csapat VENDÉG, ott mindent lát; az admin lezárása után a saját estéjét is. A `tortaStandingsAll` a teljes
+lista, a `tortaStandings` a megjelenített. Teszt: `torta_test.js` 7d. blokk (kontrollal: lezárás után látja).
