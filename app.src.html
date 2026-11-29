@@ -35261,7 +35261,7 @@ window.bohFloat = function (el, text, color) {
 
 
 // ─── Theme (Polished · Mint) ───────────────────────────────────
-const APP_VERSION = 'v10.485';
+const APP_VERSION = 'v10.486';
 
 // ── Service Worker: cache az azonnali indításhoz (csak http/https alatt) ──
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
@@ -39086,7 +39086,12 @@ function AdminProfiles() {
     } else {
       prof.img = null; prof.avatarId = null;
     }
+    // ⚠️ v10.486: e-mail csere → a régi kód érvénytelen (az a régi címre ment ki)
+    const emailChanged = String(p.email || '').trim().toLowerCase() !== prof.email.toLowerCase();
     window.saveProfile(prof).then(() => {
+      if (emailChanged && p.id && typeof firebase !== 'undefined')
+        return firebase.firestore().collection('config').doc('tippAuth').set({ [p.id]: firebase.firestore.FieldValue.delete() }, { merge: true }).catch(() => {});
+    }).then(() => {
       setSavingProfile(false); setEditingProfile(null); load();
     }).catch(() => setSavingProfile(false));
   }
@@ -39240,6 +39245,8 @@ function AdminProfiles() {
                   <TextInput value={epPhone} onChange={e => setEpPhone(e.target.value)} type="tel" style={{ marginBottom:10, fontSize:14, padding:'10px 12px' }} />
                   <div style={{ fontFamily:T.font, fontSize:11, color:T.sub, fontWeight:700, marginBottom:4 }}>E-mail <span style={{ fontWeight:400, fontSize:10, color:T.inkMute }}>(tippbajnoksághoz)</span></div>
                   <TextInput value={epEmail} onChange={e => setEpEmail(e.target.value)} type="email" placeholder="pl. peter@email.hu" style={{ marginBottom:10, fontSize:14, padding:'10px 12px' }} />
+                  {(() => { const cur = (profiles.find(x => x.id === editingProfile) || {}).email || ''; return String(cur).trim().toLowerCase() !== epEmail.trim().toLowerCase() && cur
+                    ? <div data-admin-email-reset-note style={{ fontFamily:T.font, fontSize:11, fontWeight:700, color:T.coral, margin:'-4px 0 10px', lineHeight:1.4 }}>Mentéskor a régi belépő kód érvénytelen lesz — az új címre új kódot kell kérni.</div> : null; })()}
                   <div style={{ fontFamily:T.font, fontSize:11, color:T.sub, fontWeight:700, marginBottom:4 }}>Születésnap</div>
                   <input value={epBirthday} onChange={e => setEpBirthday(e.target.value)} type="date" style={{ width:'100%', boxSizing:'border-box', padding:'10px 12px', height:44, borderRadius:T.r?.sm||12, border:`1.5px solid ${T.border}`, background:T.surface, fontFamily:T.font, fontSize:14, color:T.ink, outline:'none', marginBottom:10, WebkitAppearance:'none', appearance:'none', lineHeight:'normal' }} />
                   <div style={{ fontFamily:T.font, fontSize:11, color:T.sub, fontWeight:700, marginBottom:4 }}>Saját korty-limit <span style={{ fontWeight:400, fontSize:10, color:T.inkMute }}>(felelős ivás emlékeztető)</span></div>

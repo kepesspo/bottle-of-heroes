@@ -4682,3 +4682,12 @@ kód csak a szerkesztést védi, a tippek amúgy is nyilvánosak). A kód-mező 
 (`data-gate-code`, `data-gate-unlock`), a profilváltó gomb `data-who-switch`.
 ⚠️ Tesztekben a Tortán-tesztek egy init-szkripttel minden megnyitáskor beírják a `TESZT1` kódot (mint egy
 felhasználó); a kódvédelmi blokkok `window.__noAutoUnlock = true`-val kapcsolják ki. Teszt: `torta_test.js` 7c.
+
+### Admin: e-mail csere → a régi belépő kód törlődik (v10.486)
+Bejelentés: egy profilhoz elírt e-mail kötődött, és a kód oda ment ki. A cím az **Admin → Profilok**
+szerkesztőjében javítható (a profil-e-mail elsőbbséget kap — v10.483), DE a kódkérő a MEGLÉVŐ kódot küldi
+újra, tehát a rossz címen lévő kód érvényes maradt volna. Innentől a `saveProfileEdit` — ha az e-mail
+ténylegesen változott (kis/nagybetű-érzéketlenül) — törli a `config/tippAuth.<pid>`-t (`set` + `merge` +
+`FieldValue.delete()`), és a következő kódkérés ÚJ kódot generál az új címre. A mező alatt figyelmeztetés
+(`data-admin-email-reset-note`), ha a cím eltér a mentettől. Csak az e-mail cseréje nullázza, a név nem.
+Teszt: `node tests/profile_email_reset_test.js`.
