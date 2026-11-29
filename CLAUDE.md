@@ -4716,3 +4716,27 @@ lista, a `tortaStandings` a megjelenített. Teszt: `torta_test.js` 7d. blokk (ko
   a saját számmal, a többieké csak „értékelt" / „folyamatban". Az este ÖSSZPONTJA továbbra is látszik
   (abból egyéni szám nem fejthető vissza). Lezárt estén minden egyéni pont kint van.
 - ⚠️ Tesztben a pontozás után `send(p, ev)` kell — enélkül a store üres marad (`torta_test.js` 2–4. blokk).
+
+## ⚠️ Kényszerített frissítés: a LEGÚJABB buildet hozza, a zárt appokat is eléri (v10.489)
+Admin → Általános → Rendszer → „Kényszerített frissítés" (`config/forceReload = { ts }`). Eddig sima
+`location.reload()` volt, és ez két okból nem volt elég:
+- **a service worker stale-while-revalidate**: az újratöltés a gyorsítótárból a RÉGI `index.html`-t
+  adta vissza, tehát a „frissített" app gyakran ugyanazt a verziót futtatta;
+- **csak a nyitva lévő appok** kapták meg (`ts > _bohLoadTs`); egy zárt app a következő megnyitáskor
+  semmit nem tudott róla.
+
+Most a **`bohHardReload()`** minden cache-t töröl, frissíti a SW-t (`reg.update()`), és cache-törő
+paraméterrel navigál (`?_fr=<ms>` — a HTTP-gyorsítótárat is megkerüli). Az `_fr`-t a head ELSŐ
+szkriptje rögtön leveszi az URL-ről (a `screen` normalizálása mellett). Legfeljebb 2,5 mp-et vár a
+takarításra, utána mindenképp navigál.
+
+Az eszköz megjegyzi az utoljára teljesített kérést (**`boh_force_seen`**):
+- `ts > seen` → **előbb** megjegyzi, aztán újratölt (ha a hálózat még a régit adná, nincs hurok);
+- **friss eszköz** (nincs `seen`) egy a betöltés ELŐTTI kéréssel: csak megjegyzi — már az aktuális
+  buildet futtatja;
+- így egy zárt app a **következő megnyitáskor egyszer** újratölt.
+⚠️ A v10.489 előtti buildet futtató, zárt eszközt ez még nem éri el (azon a régi logika fut) — az
+első megnyitás után már igen.
+
+Teszt: `node tests/force_reload_test.js` (friss eszköz, nyitott app `_fr`-rel és hurok nélkül, zárt app
+egyszer, kontroll, a head megtartja a többi paramétert).
