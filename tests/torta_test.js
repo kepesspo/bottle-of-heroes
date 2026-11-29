@@ -32,6 +32,7 @@ const CFG = {
   tortaEvenings: [ { id:'e1', date:'2026-10-10T19:00', hostId:'tA', guestIds:['tB','tC'], locked:false } ],
 };
 
+const send = (p, ev) => p.evaluate(ev => { const b = document.querySelector(`[data-torta-send="${ev}"]`); if (!b) return 'nincs'; if (b.disabled) return 'tiltva'; b.click(); return 'ok'; }, ev);
 const scoreOf = (p, ev, pid) => p.evaluate(({ ev, pid }) => (((window.__fbStore['config'] || {}).tortaScores || {})[ev] || {})[pid] || null, { ev, pid });
 const txt = p => p.evaluate(() => (document.getElementById('__b').innerText || '').replace(/\s+/g, ' '));
 const tap = (p, ev, cat, n) => p.evaluate(({ ev, cat, n }) => { const b = document.querySelector(`[data-torta-ev="${ev}"] [data-torta-cat="${cat}"] [data-torta-val="${n}"]`); if (!b) return 'nincs'; if (b.disabled) return 'tiltva'; b.click(); return 'ok'; }, { ev, cat, n });
@@ -87,17 +88,29 @@ const setCfg = (p, patch) => p.evaluate(patch => firebase.firestore().collection
   const plan = { etel: 8, kreativ: 7, vendeg: 9, elmeny: 6, ossz: 10 };
   for (const [k, v] of Object.entries(plan)) { ok((await tap(p, 'e1', k, v)) === 'ok', `${k} = ${v}`); await p.waitForTimeout(120); }
   await p.waitForTimeout(300);
+  ok(!(await scoreOf(p, 'e1', 'p2')), '⚠️ v10.488: a koppintás csak piszkozat — küldés előtt NINCS a store-ban');
+  ok(/40 \/ 50 pont/.test(await txt(p)), 'a piszkozat összege már látszik (40/50)');
+  ok((await send(p, 'e1')) === 'ok', 'az „Elküldöm" gomb aktív a teljes értékelésnél');
+  await p.waitForTimeout(300);
   const s1 = await scoreOf(p, 'e1', 'p2');
   ok(s1 && s1.etel === 8 && s1.kreativ === 7 && s1.vendeg === 9 && s1.elmeny === 6 && s1.ossz === 10, '⚠️ a store-ban a helyes értékelés (config/tortaScores.e1.p2)', JSON.stringify(s1));
   const t2 = await txt(p);
   ok(/40 \/ 50 pont/.test(t2) && /Értékelés kész/.test(t2), 'a kártya összege 40/50, „Értékelés kész"');
+  ok(await p.evaluate(() => !!document.querySelector('[data-torta-sent]') && !document.querySelector('[data-torta-send]')), 'elküldés után „Elküldve" állapot, nincs gomb');
 
   // ── 3. Ugyanarra koppintva törlődik ──
   console.log('\n===== 3. VISSZAVONÁS =====');
   await tap(p, 'e1', 'etel', 8); await p.waitForTimeout(300);
-  ok((await scoreOf(p, 'e1', 'p2')).etel == null, 'az ételek pontja törlődött', JSON.stringify(await scoreOf(p, 'e1', 'p2')));
-  ok(/32 \/ 50 pont/.test(await txt(p)) && /4\/5 kategória/.test(await txt(p)), 'az összeg 32, „4/5 kategória"');
-  await tap(p, 'e1', 'etel', 8); await p.waitForTimeout(300);
+  ok((await scoreOf(p, 'e1', 'p2')).etel === 8, 'a piszkozatban törölt pont a store-ban még megvan (nincs elküldve)', JSON.stringify(await scoreOf(p, 'e1', 'p2')));
+  ok(/32 \/ 50 pont/.test(await txt(p)) && /4\/5 kategória/.test(await txt(p)), 'a piszkozat összege 32, „4/5 kategória"');
+  ok((await send(p, 'e1')) === 'tiltva' && await p.evaluate(() => !!document.querySelector('[data-torta-sendhint]') && !!document.querySelector('[data-torta-unsent]')), 'félkész módosítás nem küldhető, kiírja, hogy az előző számít');
+  // újranyitva a piszkozat megmarad (localStorage)
+  await mountAs(p, 'p2'); await p.waitForTimeout(700);
+  ok(/32 \/ 50 pont/.test(await txt(p)), 'újranyitva a piszkozat megmaradt');
+  await tap(p, 'e1', 'etel', 7); await p.waitForTimeout(200);
+  ok((await send(p, 'e1')) === 'ok', '„Módosítás elküldése"'); await p.waitForTimeout(300);
+  ok((await scoreOf(p, 'e1', 'p2')).etel === 7, 'a módosítás kiment (ételek 7)');
+  await tap(p, 'e1', 'etel', 8); await p.waitForTimeout(200); await send(p, 'e1'); await p.waitForTimeout(300);
 
   // ── 4. Ranglista + alkalom-összeg élőben ──
   console.log('\n===== 4. RANGLISTA ÉLŐBEN =====');
@@ -107,10 +120,16 @@ const setCfg = (p, patch) => p.evaluate(patch => firebase.firestore().collection
   // egy második vendég (Luca, C) is pontoz → összeadódik
   await mountAs(p, 'p4'); await p.waitForTimeout(700);
   for (const k of ['etel','kreativ','vendeg','elmeny','ossz']) { await tap(p, 'e1', k, 10); await p.waitForTimeout(80); }
+  ok((await send(p, 'e1')) === 'ok', 'Luca elküldi');
   await p.waitForTimeout(300);
   const rank2 = await p.evaluate(() => { const r = document.querySelector('[data-torta-team="tA"] [data-torta-pts]'); const e = document.querySelector('[data-torta-overview="e1"]'); return { a: r ? r.textContent : null, ev: e ? e.innerText.replace(/\s+/g,' ') : '' }; });
   ok(rank2.a === '90', '⚠️ két vendég után Csapat A = 90 pont (40 + 50)', rank2.a);
   ok(/2\/4 értékelt/.test(rank2.ev), '„2/4 értékelt" az alkalom kártyáján', rank2.ev.slice(0, 90));
+  // ⚠️ v10.488: Luca a sajátját számmal látja, Viviét csak „értékelt"-ként
+  const gs = await p.evaluate(() => [...document.querySelectorAll('[data-torta-overview="e1"] [data-torta-guestscore]')].map(e => ({ pid: e.getAttribute('data-torta-guestscore'), num: e.getAttribute('data-torta-guestnum'), t: e.innerText.replace(/\s+/g, ' ') })));
+  const gV = gs.find(x => x.pid === 'p2'), gL = gs.find(x => x.pid === 'p4');
+  ok(gL && gL.num === '1' && /50/.test(gL.t), 'a saját egyéni pontja látszik (Luca 50)', JSON.stringify(gL));
+  ok(gV && gV.num === '0' && !/\d/.test(gV.t) && /értékelt/.test(gV.t), '⚠️ a MÁSIK vendég (Vivi) pontja NEM látszik, csak hogy értékelt', JSON.stringify(gV));
 
   // ── 5. A házigazda nem pontozhat ──
   console.log('\n===== 5. HÁZIGAZDA =====');
@@ -122,6 +141,7 @@ const setCfg = (p, patch) => p.evaluate(patch => firebase.firestore().collection
   console.log('\n===== 6. LEZÁRT ALKALOM =====');
   await setCfg(p, { tortaEvenings: [ { ...CFG.tortaEvenings[0], locked: true } ] });
   await mountAs(p, 'p2'); await p.waitForTimeout(700);
+  ok(await p.evaluate(() => [...document.querySelectorAll('[data-torta-overview="e1"] [data-torta-guestscore]')].every(e => e.getAttribute('data-torta-guestnum') === '1')), 'kontroll: lezárt estén minden egyéni pont látszik');
   ok((await tap(p, 'e1', 'etel', 3)) === 'tiltva', '⚠️ lezárt alkalomnál a pontgombok tiltva');
   ok((await scoreOf(p, 'e1', 'p2')).etel === 8, 'a korábbi pont változatlan (8)');
   await setCfg(p, { tortaEvenings: CFG.tortaEvenings });

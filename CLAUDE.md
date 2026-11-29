@@ -4703,3 +4703,16 @@ profil csapata az este házigazdája + az este NINCS lezárva (`locked`). Ilyenk
   nincs. ⚠️ Nem elég a számot elrejteni: a sorrend és az érem is elárulná az állást.
 Ahol a csapat VENDÉG, ott mindent lát; az admin lezárása után a saját estéjét is. A `tortaStandingsAll` a teljes
 lista, a `tortaStandings` a megjelenített. Teszt: `torta_test.js` 7d. blokk (kontrollal: lezárás után látja).
+
+### DNR a tortán: „Elküldöm" gomb + a többiek egyéni pontja rejtve (v10.488)
+- **A koppintás csak PISZKOZAT** (`tortaDrafts` állapot + `localStorage` `boh_torta_draft_<ev>_<who>` —
+  újranyitva megmarad). Kimenni az **„Elküldöm"** gombbal megy (`data-torta-send`, `sendTortaRating`), és
+  CSAK teljes (5/5) értékelés küldhető; addig `data-torta-sendhint`. Elküldve: „Elküldve" sáv
+  (`data-torta-sent`, nem gomb). Lezárásig módosítható: a piszkozat eltér → „Módosítás elküldése", és amíg
+  nincs elküldve, az ELŐZŐ számít (`data-torta-unsent`). Az írás a teljes rekord (`{ etel…ossz, at, sent:true }`,
+  beágyazott `set`+`merge`). A régi `writeTortaRating` megszűnt; a jogosultság-őr a `canRate(evId)`
+  (dátum, lezárás, vendég, `canEdit`) — a piszkozat-szerkesztés ÉS a küldés is ezen megy át.
+- **Más vendég egyéni pontja a lezárásig nem látszik** (`data-torta-guestscore`, `data-torta-guestnum`):
+  a saját számmal, a többieké csak „értékelt" / „folyamatban". Az este ÖSSZPONTJA továbbra is látszik
+  (abból egyéni szám nem fejthető vissza). Lezárt estén minden egyéni pont kint van.
+- ⚠️ Tesztben a pontozás után `send(p, ev)` kell — enélkül a store üres marad (`torta_test.js` 2–4. blokk).
