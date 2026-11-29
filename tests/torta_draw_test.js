@@ -39,6 +39,7 @@ const mount = (p) => p.evaluate(() => { window.__bRoot.render(React.createElemen
   const errs = []; p.on('pageerror', e => { if (!/ServiceWorker/.test(e.message)) errs.push(e.message); });
   await p.route('**://**', r => r.request().url().startsWith('file://') ? r.continue() : r.abort());
   await p.addInitScript(stub);
+  await p.addInitScript(`try{for(let i=0;i<10;i++)localStorage.setItem('boh_tipp_code_p'+i,'TESZT1');}catch(e){}`);   // v10.484: a Tortán mindig kódot kér — belépve
   await p.addInitScript(`try{localStorage.setItem('boh_onboarded','1');localStorage.setItem('boh_splash','0');localStorage.setItem('boh_bingo_who','p0');localStorage.setItem('boh_admin_ok','1234');}catch(e){}`);
   await p.goto('file://' + ROOT + '/index.html', { waitUntil: 'domcontentloaded' });
   await p.waitForTimeout(3200);
@@ -97,7 +98,7 @@ const mount = (p) => p.evaluate(() => { window.__bRoot.render(React.createElemen
 
   // ── FELÜLET ──
   await p.evaluate(({ profiles, cfg }) => {
-    window.__fbStore['config'] = Object.assign(window.__fbStore['config'] || {}, { bingoConfig: JSON.parse(JSON.stringify(cfg)) });
+    window.__fbStore['config'] = Object.assign(window.__fbStore['config'] || {}, { tippAuth: Object.fromEntries(Array.from({ length: 10 }, (_, i) => ['p' + i, { code: 'TESZT1' }])), bingoConfig: JSON.parse(JSON.stringify(cfg)) });
     window.getProfiles = () => Promise.resolve(profiles);
     window.getAdminPin = () => Promise.resolve('1234');
     const r0 = document.getElementById('root'); if (r0) r0.style.display = 'none';

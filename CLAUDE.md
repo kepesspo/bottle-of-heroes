@@ -4659,3 +4659,16 @@ maszkolt cím (`data-gate-email-locked`, `bohMaskEmail` → `s******e@gmail.com`
 az „Újraküldés" a MEGLÉVŐ kódot az ő címére küldte — azaz átvehette a szerkesztést. A profil-e-mailt a kód
 csak az ELSŐ kötéskor írja (meglévőt soha). Cím cseréje: Admin → Profilok (a profil-e-mail elsőbbséget kap).
 Teszt: `torta_photos_test.js` 8. blokk, `node tests/codegate_email_test.js`.
+
+### ⚠️ A Tortán MINDIG kódot kér, a pontok csak belépve látszanak (v10.484)
+Tulajdonosi döntés („Csak belépve látszik"): `requireCode = mode === 'torta' || cfg.tippRequireCode` — a Tortán
+a kapcsolótól FÜGGETLENÜL kódot kér (az admin Tortán fülén a kapcsoló helyett „Mindig be" csip
+`data-admin-torta-codefixed`, csak a küldő URL szerkeszthető; a Tipp továbbra is a kapcsolót követi).
+Kód nélkül (`tortaHide = mode === 'torta' && !unlocked`): a ranglista helyén `data-torta-rank-locked`, az esték
+összpontja helyén 🔒 (`data-torta-evtotal-locked`), a vendégenkénti pontok és a saját pontozó kártya nincsenek
+kint, a kód-kártya mindenkinek kint van (nem csak a vendégeknek). Kóddal belépve MINDENKI mindent lát — a
+házigazda is. A képek kód nélkül is látszanak (nem pont).
+⚠️ Ez megjelenítési rejtés: a `config/tortaScores` a böngészőbe ugyanúgy letöltődik (a bizalmi modell az app
+többi részével azonos). ⚠️ Küldő URL (`tippMailUrl`) nélkül senki nem tud belépni → senki nem lát pontot.
+⚠️ Tesztekben a Tortán-tesztek init-ben belépnek (`boh_tipp_code_p<i>` + `tippAuth` = `TESZT1`); a kódvédelmi
+blokkok előtte törlik az adott profil kódját. Teszt: `torta_test.js` 7b. blokk.

@@ -52,11 +52,12 @@ const upload = async (p, files) => {
   const errs = []; p.on('pageerror', e => { if (!/ServiceWorker/.test(e.message)) errs.push(e.message); });
   await p.route('**://**', r => r.request().url().startsWith('file://') ? r.continue() : r.abort());
   await p.addInitScript(stub);
+  await p.addInitScript(`try{for(let i=0;i<10;i++)localStorage.setItem('boh_tipp_code_p'+i,'TESZT1');}catch(e){}`);   // v10.484: a Tortán mindig kódot kér — belépve
   await p.addInitScript(`try{localStorage.setItem('boh_onboarded','1');localStorage.setItem('boh_splash','0');}catch(e){}`);
   await p.goto('file://' + ROOT + '/index.html', { waitUntil: 'domcontentloaded' });
   await p.waitForTimeout(3200);
   await p.evaluate(({ profiles, cfg }) => {
-    window.__fbStore['config'] = Object.assign(window.__fbStore['config'] || {}, { bingoConfig: JSON.parse(JSON.stringify(cfg)) });
+    window.__fbStore['config'] = Object.assign(window.__fbStore['config'] || {}, { tippAuth: Object.fromEntries(Array.from({ length: 10 }, (_, i) => ['p' + i, { code: 'TESZT1' }])), bingoConfig: JSON.parse(JSON.stringify(cfg)) });
     window.getProfiles = () => Promise.resolve(profiles);
     const r0 = document.getElementById('root'); if (r0) r0.style.display = 'none';
     const d = document.createElement('div'); d.id = '__b';
@@ -199,9 +200,10 @@ const upload = async (p, files) => {
 
   console.log('\n===== 6. KONTROLL: KÓDVÉDELEM FELOLDÁS NÉLKÜL =====');
   await p.evaluate(() => firebase.firestore().collection('config').doc('bingoConfig').set({ tippRequireCode: true }, { merge: true }));
+  await p.evaluate(() => localStorage.removeItem('boh_tipp_code_p0'));   // p0 NINCS belépve
   await mountAs(p, 'p0'); await p.waitForTimeout(900);
   const g = await p.evaluate(() => ({ add: !!document.querySelector('[data-torta-photoadd="e1"]'), thumbs: document.querySelectorAll('[data-torta-thumb]').length }));
-  ok(!g.add && g.thumbs === 3, 'kóddal védett, feloldatlan: a képek látszanak, feltölteni nem lehet', JSON.stringify(g));
+  ok(!g.add && g.thumbs === 3, 'belépés nélkül: a képek látszanak, feltölteni nem lehet', JSON.stringify(g));
 
   ok(errs.length === 0, 'nincs JS hiba', errs.join(' | '));
   await b.close();

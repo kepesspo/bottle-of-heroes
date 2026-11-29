@@ -48,12 +48,13 @@ const setCfg = (p, patch) => p.evaluate(patch => firebase.firestore().collection
   const errs = []; p.on('pageerror', e => { if (!/ServiceWorker/.test(e.message)) errs.push(e.message); });
   await p.route('**://**', r => r.request().url().startsWith('file://') ? r.continue() : r.abort());
   await p.addInitScript(stub);
+  await p.addInitScript(`try{for(let i=0;i<10;i++)localStorage.setItem('boh_tipp_code_p'+i,'TESZT1');}catch(e){}`);   // v10.484: a Tortán mindig kódot kér — belépve
   await p.addInitScript(`try{localStorage.setItem('boh_onboarded','1');localStorage.setItem('boh_splash','0');}catch(e){}`);
   await p.goto('file://' + ROOT + '/index.html', { waitUntil: 'domcontentloaded' });
   await p.waitForTimeout(3200);
 
   await p.evaluate(({ profiles, cfg }) => {
-    window.__fbStore['config'] = Object.assign(window.__fbStore['config'] || {}, { bingoConfig: JSON.parse(JSON.stringify(cfg)) });
+    window.__fbStore['config'] = Object.assign(window.__fbStore['config'] || {}, { tippAuth: Object.fromEntries(Array.from({ length: 10 }, (_, i) => ['p' + i, { code: 'TESZT1' }])), bingoConfig: JSON.parse(JSON.stringify(cfg)) });
     window.getProfiles = () => Promise.resolve(profiles);
     const r0 = document.getElementById('root'); if (r0) r0.style.display = 'none';
     const d = document.createElement('div'); d.id = '__b';
@@ -134,10 +135,26 @@ const setCfg = (p, patch) => p.evaluate(patch => firebase.firestore().collection
   // ── 7. Kódvédelem ──
   console.log('\n===== 7. KÓDVÉDELEM =====');
   await setCfg(p, { tippRequireCode: true });
+  await p.evaluate(() => localStorage.removeItem('boh_tipp_code_p3'));   // p3 NINCS belépve
   await mountAs(p, 'p3'); await p.waitForTimeout(700);
   const t7 = await txt(p);
   ok(/Kód kell a szerkesztéshez/.test(t7) && /a pontozásodat/.test(t7), '⚠️ a kód-kártya megjelenik („…szerkeszteni a pontozásodat")');
-  ok((await tap(p, 'e1', 'etel', 5)) === 'tiltva', 'kód nélkül a pontgombok tiltva');
+  ok((await tap(p, 'e1', 'etel', 5)) === 'nincs', 'kód nélkül a pontozó kártya sincs kint (v10.484)');
+
+  // ── 7b. v10.484: a Tortán a kapcsolótól FÜGGETLENÜL kódot kér, és kód nélkül a pontok rejtve ──
+  console.log('\n===== 7b. CSAK BELÉPVE LÁTSZANAK A PONTOK =====');
+  await setCfg(p, { tippRequireCode: false });
+  await mountAs(p, 'p3'); await p.waitForTimeout(700);
+  const h7 = await p.evaluate(() => ({ gate: /Kód kell a szerkesztéshez/.test(document.getElementById('__b').innerText), rankLocked: !!document.querySelector('[data-torta-rank-locked]'), pts: document.querySelectorAll('[data-torta-pts]').length, evtot: document.querySelectorAll('[data-torta-evtotal]').length, evLocked: document.querySelectorAll('[data-torta-evtotal-locked]').length, guestCard: !!document.querySelector('[data-torta-ev]') }));
+  ok(h7.gate, '⚠️ a kapcsoló KI állásában is kódot kér (a Tortán mindig)', JSON.stringify(h7));
+  ok(h7.rankLocked && h7.pts === 0, 'kód nélkül a ranglista pontjai rejtve');
+  ok(h7.evtot === 0 && h7.evLocked > 0 && !h7.guestCard, 'kód nélkül az esték összpontja és a pontozó kártya rejtve');
+  ok(!/\b8\b.*\/ 200|\d+ \/ 200/.test(await txt(p)), 'a szövegben sehol nincs „N / 200" pont');
+  // kontroll: belépve a HÁZIGAZDA is mindent lát
+  await mountAs(p, 'p0'); await p.waitForTimeout(700);
+  const h7b = await p.evaluate(() => ({ gate: /Kód kell a szerkesztéshez/.test(document.getElementById('__b').innerText), pts: document.querySelectorAll('[data-torta-pts]').length, evtot: (document.querySelector('[data-torta-evtotal]') || {}).textContent || '' }));
+  ok(!h7b.gate && h7b.pts > 0 && /\d+ \/ 200/.test(h7b.evtot), 'kontroll: kóddal belépve a házigazda is látja a ranglistát és az este pontját', JSON.stringify(h7b));
+  await setCfg(p, { tippRequireCode: true });
 
   // ── 8. Tipp mód — a közös gate regresszió ──
   console.log('\n===== 8. TIPP MÓD (REGRESSZIÓ) =====');
@@ -147,6 +164,7 @@ const setCfg = (p, patch) => p.evaluate(patch => firebase.firestore().collection
   ok(/Kód kell a szerkesztéshez/.test(t8) && /a tippjeidet/.test(t8), 'Tipp módban is a kód-kártya („…a tippjeidet")');
   ok(!(await p.evaluate(() => !!document.querySelector('[data-torta-rank]'))), 'Tipp módban nincs Tortán-ranglista');
   await setCfg(p, { tippRequireCode: false });
+  await p.evaluate(() => localStorage.setItem('boh_tipp_code_p3', 'TESZT1'));
 
   // ── 8b. „Ki vagy?" — Tortán módban CSAK a csapattagok (v10.403) ──
   console.log('\n===== 8b. KI VAGY? — CSAK CSAPATTAGOK =====');

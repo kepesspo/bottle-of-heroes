@@ -35261,7 +35261,7 @@ window.bohFloat = function (el, text, color) {
 
 
 // ─── Theme (Polished · Mint) ───────────────────────────────────
-const APP_VERSION = 'v10.483';
+const APP_VERSION = 'v10.484';
 
 // ── Service Worker: cache az azonnali indításhoz (csak http/https alatt) ──
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
@@ -41298,16 +41298,17 @@ function AdminBingo({ app }) {
   const dtS = { ...inpS, WebkitAppearance:'none', appearance:'none' };
   const lbl = txt => <div style={{ fontFamily:T.font, fontWeight:800, fontSize:11, color:T.inkSoft, textTransform:'uppercase', letterSpacing:'0.06em', marginBottom:7 }}>{txt}</div>;
   // Kódos védelem kapcsoló — a Tipp ÉS a DNR a tortán mód közös (ugyanaz a tippRequireCode/tippMailUrl)
-  const renderCodeGateAdmin = (onTxt, offTxt) => (
+  const renderCodeGateAdmin = (onTxt, offTxt, fixedOn) => (
     <div style={{ background:T.surface, borderRadius:14, padding:'12px 14px', boxShadow:T.shadow, marginBottom:12 }}>
       <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:10 }}>
         <div>
           <div style={{ fontFamily:T.font, fontWeight:800, fontSize:14, color:T.ink }}>E-mailes kódvédelem</div>
-          <div style={{ fontFamily:T.font, fontSize:12, color:T.inkSoft, marginTop:2 }}>{tippRequireCode ? onTxt : offTxt}</div>
+          <div style={{ fontFamily:T.font, fontSize:12, color:T.inkSoft, marginTop:2 }}>{(fixedOn || tippRequireCode) ? onTxt : offTxt}</div>
         </div>
-        <Toggle on={tippRequireCode} onChange={() => { setTippRequireCode(v => !v); markDirty(); }} />
+        {fixedOn ? <span data-admin-torta-codefixed style={{ fontFamily:T.font, fontWeight:800, fontSize:11, color:T.mintDeep || T.mint, background:T.mintSoft, borderRadius:999, padding:'4px 10px', flexShrink:0 }}>Mindig be</span>
+          : <Toggle on={tippRequireCode} onChange={() => { setTippRequireCode(v => !v); markDirty(); }} />}
       </div>
-      {tippRequireCode && (
+      {(fixedOn || tippRequireCode) && (
         <div style={{ marginTop:11 }}>
           {lbl('E-mail küldő URL (Google Apps Script)')}
           <input value={tippMailUrl} onChange={e => { setTippMailUrl(e.target.value); markDirty(); }} placeholder="https://script.google.com/macros/s/…/exec" style={{ ...inpS, width:'100%' }} />
@@ -41489,7 +41490,7 @@ function AdminBingo({ app }) {
             {lbl('Sorozat neve')}
             <input value={tortaTitle} onChange={e => { setTortaTitle(e.target.value); markDirty(); }} placeholder="DNR a tortán" style={{ ...inpS, width:'100%' }} />
           </div>
-          {renderCodeGateAdmin('A pontozáshoz kód kell (e-mailben) · közös a Tipp appal', 'Bárki pontozhat kód nélkül · közös a Tipp appal')}
+          {renderCodeGateAdmin('A Tortán MINDIG kódot kér — a pontok is csak belépve látszanak. A küldő URL közös a Tipp appal.', '', true)}
 
           {/* Csapatok */}
           <div style={{ fontFamily:T.font, fontWeight:800, fontSize:11, color:T.inkSoft, textTransform:'uppercase', letterSpacing:'0.06em', marginBottom:8 }}>Csapatok · {tortaTeams.length}</div>
@@ -42744,7 +42745,8 @@ function BingoScreen({ go, deepLink, app }) {
   const bonusLocked = bn => !!((bn.deadline && now >= new Date(bn.deadline).getTime()) || (bn.correct));
 
   // ── Kódos szerkesztés-védelem (e-mailes) ──
-  const requireCode = !!(cfg && cfg.tippRequireCode);
+  // v10.484: a Tortán MINDIG kódot kér (a pontok is csak belépve látszanak); a Tipp a kapcsolót követi
+  const requireCode = mode === 'torta' || !!(cfg && cfg.tippRequireCode);
   const mailUrl = (cfg && cfg.tippMailUrl) || '';
   const authRec = who ? tippAuth[who] : null;
   const storedCode = who ? (() => { try { return localStorage.getItem('boh_tipp_code_' + who) || ''; } catch(e) { return ''; } })() : '';
@@ -42780,6 +42782,8 @@ function BingoScreen({ go, deepLink, app }) {
   };
 
   const canEdit = who && (!requireCode || unlocked);
+  // v10.484: Tortán módban kód nélkül a pontok rejtve (ranglista, esték összpontja, vendégenkénti pontok)
+  const tortaHide = mode === 'torta' && !unlocked;
   const writeTip = next => {
     setTippAll(prev => ({ ...prev, [who]: next }));
     if (db) db.collection('config').doc('tippAnswers').set({ [who]: next }, { merge: true }).catch(() => {});
@@ -42972,7 +42976,7 @@ function BingoScreen({ go, deepLink, app }) {
     : 'Válaszd ki magad — mindenki saját kártyát kap, és X-elheti, ami megtörténik vagy elhangzik.';
 
   // Kódos védelem kártyája — a Tipp ÉS a DNR a tortán mód közös (sima függvényhívás, nem JSX-komponens)
-  const renderGate = (what) => (
+  const renderGate = (what, extra) => (
     <div style={{ background:T.surface, borderRadius:16, padding:'14px', boxShadow:T.shadow, marginBottom:12, border:`1.5px solid ${T.coral}44` }}>
       <div style={{ display:'flex', alignItems:'center', gap:8, marginBottom:6 }}>
         <span style={{ fontSize:18, lineHeight:1 }}>🔒</span>
@@ -42980,7 +42984,8 @@ function BingoScreen({ go, deepLink, app }) {
       </div>
       <div style={{ fontFamily:T.font, fontSize:12, color:T.inkSoft, lineHeight:1.5, marginBottom:11 }}>{boundEmail
         ? <React.Fragment>A profilodhoz tartozó e-mail címre küldünk egy egyedi kódot, amivel csak te tudod szerkeszteni {what}.</React.Fragment>
-        : <React.Fragment>Add meg az e-mail címed — küldünk egy egyedi kódot, amivel csak te tudod szerkeszteni {what}. ⚠️ Az első kód után a cím a profilodhoz kötődik, és itt már nem írható át.</React.Fragment>}</div>
+        : <React.Fragment>Add meg az e-mail címed — küldünk egy egyedi kódot, amivel csak te tudod szerkeszteni {what}. ⚠️ Az első kód után a cím a profilodhoz kötődik, és itt már nem írható át.</React.Fragment>}
+        {extra ? <span style={{ display:'block', marginTop:5, fontWeight:800, color:T.ink }}>{extra}</span> : null}</div>
       {gateSent && (
         <div data-gate-sent style={{ fontFamily:T.font, fontWeight:800, fontSize:12, color:T.mintDeep || T.mint, background:T.mintSoft, borderRadius:10, padding:'9px 11px', marginBottom:10 }}>✉️ Elküldtük a kódot ide: {bohMaskEmail(boundEmail || gateEmail)}. Nézd meg a postafiókod (a Spam mappát is)!</div>
       )}
@@ -43181,13 +43186,13 @@ function BingoScreen({ go, deepLink, app }) {
               <Avatar pr={whoProf} size={30} />
               <div style={{ flex:1, minWidth:0 }}>
                 <div style={{ fontFamily:T.font, fontWeight:900, fontSize:13.5, color:T.ink, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{(whoProf && whoProf.name) || '—'}</div>
-                <div style={{ fontFamily:T.font, fontWeight:700, fontSize:10.5, color:T.inkSoft, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{myTortaTeam ? `${myTortaTeam.name} · ` : ''}{myGuestEvenings.length ? `${myGuestEvenings.length} pontozandó este` : (myTortaTeam ? 'Még nincs pontozandó estéd' : 'Nem vagy egyik csapatban sem')}{requireCode && myGuestEvenings.length ? (unlocked ? ' · 🔓' : ' · 🔒') : ''}</div>
+                <div style={{ fontFamily:T.font, fontWeight:700, fontSize:10.5, color:T.inkSoft, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{myTortaTeam ? `${myTortaTeam.name} · ` : ''}{myGuestEvenings.length ? `${myGuestEvenings.length} pontozandó este` : (myTortaTeam ? 'Még nincs pontozandó estéd' : 'Nem vagy egyik csapatban sem')}{requireCode ? (unlocked ? ' · 🔓' : ' · 🔒') : ''}</div>
               </div>
             </div>
-            {requireCode && !unlocked && myGuestEvenings.length > 0 && renderGate('a pontozásodat')}
+            {requireCode && !unlocked && renderGate('a pontozásodat', '🔒 A pontok és a ranglista csak belépés után látszanak.')}
 
-            {/* Pontozandó estéim — ahol vendég vagyok */}
-            {myGuestEvenings.map(ev => {
+            {/* Pontozandó estéim — ahol vendég vagyok (v10.484: csak belépve) */}
+            {!tortaHide && myGuestEvenings.map(ev => {
               const host = tortaTeamById(ev.hostId);
               const mine = ((tortaScores[ev.id] || {})[who]) || {};
               const mySum = tortaRatingSum(mine);
@@ -43256,7 +43261,9 @@ function BingoScreen({ go, deepLink, app }) {
                 {/* Ranglista */}
                 <div data-torta-rank style={{ background:T.surface, borderRadius:16, padding:'12px 14px', boxShadow:T.shadow, marginBottom:12 }}>
                   <div style={{ fontFamily:T.font, fontWeight:800, fontSize:11, color:T.inkSoft, textTransform:'uppercase', letterSpacing:'0.06em', marginBottom:9 }}>🏆 {tortaTitle} ranglista</div>
-                  {tortaStandings.length === 0 ? (
+                  {tortaHide ? (
+                    <div data-torta-rank-locked style={{ fontFamily:T.font, fontWeight:700, fontSize:12, color:T.inkMute }}>🔒 A ranglista belépés után látszik.</div>
+                  ) : tortaStandings.length === 0 ? (
                     <div style={{ fontFamily:T.font, fontSize:12, color:T.inkMute }}>Még nincs házigazda-alkalom.</div>
                   ) : (
                     <div style={{ display:'flex', flexDirection:'column', gap:5 }}>
@@ -43291,10 +43298,11 @@ function BingoScreen({ go, deepLink, app }) {
                         <div style={{ display:'flex', alignItems:'center', gap:8 }}>
                           <span style={{ fontSize:15 }}>🏠</span>
                           <span style={{ fontFamily:T.font, fontWeight:900, fontSize:14, color:T.ink, flex:1, minWidth:0, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{host ? host.name : '?'}</span>
-                          <span data-torta-evtotal style={{ fontFamily:T.font, fontWeight:900, fontSize:14, color:T.coral, flexShrink:0 }}>{tot.pts} / {TORTA_EVENING_MAX}</span>
+                          {tortaHide ? <span data-torta-evtotal-locked aria-label="A pont belépés után látszik" style={{ fontSize:13, flexShrink:0 }}>🔒</span>
+                            : <span data-torta-evtotal style={{ fontFamily:T.font, fontWeight:900, fontSize:14, color:T.coral, flexShrink:0 }}>{tot.pts} / {TORTA_EVENING_MAX}</span>}
                         </div>
                         <div style={{ fontFamily:T.font, fontSize:11, color:T.inkSoft, marginTop:3 }}>Vendégek: {guestTeams.map(t => t.name).join(' · ') || '—'} · {tot.done}/{tot.guests} értékelt</div>
-                        {tot.started > 0 && (
+                        {!tortaHide && tot.started > 0 && (
                           <div style={{ display:'flex', flexWrap:'wrap', gap:'5px 12px', marginTop:8, paddingTop:8, borderTop:`1px solid ${T.inkMute}1f` }}>
                             {tortaGuestIds(ev, tortaTeams).filter(pid => tortaRatingSum(sc[pid]) > 0).map(pid => {
                               const pr = profiles.find(p => p.id === pid);
