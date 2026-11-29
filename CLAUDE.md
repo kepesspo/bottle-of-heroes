@@ -4623,3 +4623,24 @@ vízszintes bélyeg-csík (`data-torta-thumb`), koppintásra teljes képernyős 
 Teszt: `node tests/torta_photos_test.js` (feltöltés két gyűjteménybe azonos id-vel; a bélyeg kicsi és
 a listában nincs teljes kép; vendég is tölthet, kívülálló csak néz; a nézegető a teljes képet tölti
 és lapoz; csak a saját kép törölhető, két lépésben; kontroll: kódvédelemnél nincs feltöltés).
+
+### Videó is az estéről (v10.482)
+A „+ Kép / videó" gomb (`accept="image/*,video/*"`) videót is fogad, max. **`TORTA_VIDEO_MAX` = 100 MB**.
+A Gender Reveal darabolt útján megy (Storage SDK nincs): `tortaVideoPart/<id>_NNN = { ev, vid, i, d:<base64> }`
+(`REVEAL_VIDEO_CHUNK` ≈ 690 KB / darab, `revealVideoPartId`, `revealRetry`), a meta a `tortaPhotos/<id>`-ben:
+`{ kind:'video', th, w, h, dur, n, type, size, at, by, name }`.
+- **⚠️ A meta íródik UTOLJÁRA**, az összes darab után — a listában félkész videó nem jelenik meg. Hibánál a
+  már felírt darabok törlődnek.
+- **Bélyeg = poszterkocka** (`tortaVideoPoster`: a ~0,1 mp-es kocka canvasra, 420 px). Ha a böngésző nem tudja
+  dekódolni (HEVC .mov asztali Chrome-on), a videó **bélyeg nélkül is felmegy** (`th:''`), sötét ▶ csempével —
+  ezért a lista-szűrő `p.th || p.kind === 'video'`.
+- **Darabonként olvas** (`file.slice`), egymás után; a gomb százalékot mutat („Feltöltés… 0/1 · 40%").
+- **A nézegető** megnyitáskor 4 szálon tölti a darabokat (`tortaLoadVideo`), Blob-URL-be rakja
+  (`_tortaVidCache`), és `<video controls playsInline>`-ot ad (`data-torta-viewervideo`). Töltés közben
+  „Videó betöltése… N%", lejátszhatatlan formátumnál üzenet (`data-torta-videoload="bad"`). A videón
+  húzás / nyíl nem lapoz (az a tekerésé).
+- **Törlés:** a meta megy előbb (a listából rögtön eltűnik), utána mind az `n` darab.
+- ⚠️ A Firestore-szabályoknak a `tortaVideoPart` gyűjteményt is engedniük kell.
+Teszt: `torta_photos_test.js` 7. blokk (valódi webm: meta + 1 darab + poszterkocka; 1,5 MB → 3 darab < 1 MB;
+dekódolhatatlan is felmegy; 101 MB → hiba, semmi nem íródik; a nézegető Blob-URL-ből lejátssza; törléskor a
+darabok is eltűnnek).

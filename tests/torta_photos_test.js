@@ -6,6 +6,9 @@
 //  4) nézegető: a koppintott képen nyílik, a teljes képet tölti be, lapoz, Esc bezárja
 //  5) törlés: csak a saját képet, két lépésben; mindkét gyűjteményből eltűnik
 //  6) kontroll: kódvédelemnél (feloldás nélkül) nincs feltöltés gomb
+//  7) v10.482 — videó: darabolva a `tortaVideoPart`-ba, a meta (poszterkocka, hossz, darabszám)
+//     a `tortaPhotos`-ba; dekódolhatatlan videó bélyeg nélkül is felmegy; 100 MB fölött hiba és
+//     semmi nem íródik; a nézegető összerakja és lejátssza; törléskor a darabok is eltűnnek
 const { chromium } = require('/opt/node22/lib/node_modules/playwright');
 const fs = require('fs');
 const ROOT = '/home/user/bottle-of-heroes';
@@ -31,7 +34,7 @@ const mountAs = (p, who) => p.evaluate(who => {
   try { localStorage.setItem('boh_torta_who', who || ''); } catch(e) {}
   window.__bRoot.render(React.createElement(BingoScreen, { key: 'k' + who + Math.random(), go: () => {}, deepLink: true, app: 'torta' }));
 }, who);
-const store = p => p.evaluate(() => ({ meta: window.__fbStore.tortaPhotos || {}, full: window.__fbStore.tortaPhotoFull || {} }));
+const store = p => p.evaluate(() => ({ meta: window.__fbStore.tortaPhotos || {}, full: window.__fbStore.tortaPhotoFull || {}, parts: window.__fbStore.tortaVideoPart || {} }));
 const upload = async (p, files) => {
   const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('[data-torta-photoadd="e1"]')]);
   await fc.setFiles(files);
@@ -69,7 +72,7 @@ const upload = async (p, files) => {
   ok(m0.th.length < 120000 && st.full[ids[0]].src.length > m0.th.length, '⚠️ a bélyeg kicsi, a teljes kép nagyobb (a lista csak a bélyeget tölti)', JSON.stringify({ th: m0.th.length, full: st.full[ids[0]].src.length }));
   ok(!('src' in m0), 'a listázott dokumentumban NINCS teljes kép');
   const card = await p.evaluate(() => ({ thumbs: document.querySelectorAll('[data-torta-photos="e1"] [data-torta-thumb]').length, t: document.querySelector('[data-torta-photos="e1"]').innerText }));
-  ok(card.thumbs === 2 && /Képek az estéről · 2/.test(card.t), 'a kártyán 2 bélyeg és a darabszám', JSON.stringify(card));
+  ok(card.thumbs === 2 && /Képek, videók az estéről · 2/.test(card.t), 'a kártyán 2 bélyeg és a darabszám', JSON.stringify(card));
 
   console.log('\n===== 3. VENDÉG IS FELTÖLTHET, KÍVÜLÁLLÓ CSAK NÉZ =====');
   await mountAs(p, 'p2'); await p.waitForTimeout(900);
@@ -105,11 +108,69 @@ const upload = async (p, files) => {
   st = await store(p);
   ok(Object.keys(st.meta).length === 2 && Object.keys(st.full).length === 2 && !Object.values(st.meta).some(x => x.by === 'p2'), 'a második után a kép MINDKÉT gyűjteményből eltűnt', JSON.stringify({ meta: Object.keys(st.meta).length, full: Object.keys(st.full).length }));
 
+  console.log('\n===== 7. VIDEÓ =====');
+  await mountAs(p, 'p0'); await p.waitForTimeout(900);
+  ok(await p.evaluate(() => (document.querySelector('[data-torta-photoinput]').getAttribute('accept') || '').includes('video/')), 'a feltöltő mező videót is elfogad');
+  const before = Object.keys((await store(p)).meta);
+  await upload(p, [ROOT + '/tests/fixtures/tiny_reveal.webm']);
+  st = await store(p);
+  const vId = Object.keys(st.meta).find(id => !before.includes(id));
+  const vm = vId && st.meta[vId];
+  ok(vm && vm.kind === 'video' && vm.n === 1 && vm.dur > 0.5 && vm.th && vm.th.length > 100 && vm.by === 'p0', 'a videó metája: kind=video, 1 darab, hossz, poszterkocka-bélyeg', JSON.stringify(vm && { kind: vm.kind, n: vm.n, dur: vm.dur, th: (vm.th || '').length }));
+  const vParts = Object.entries(st.parts).filter(([k, x]) => x.vid === vId);
+  ok(vParts.length === 1 && vParts[0][0] === vId + '_000' && !st.full[vId], 'a darab a `tortaVideoPart`-ba ment (nem a `tortaPhotoFull`-ba)', JSON.stringify(vParts.map(x => x[0])));
+  ok(!('d' in vm), 'a listázott meta NEM viszi a videó adatát');
+  const vt = await p.evaluate(id => { const b = document.querySelector(`[data-torta-thumb="${id}"]`); return b && { kind: b.getAttribute('data-torta-thumbkind'), t: b.innerText }; }, vId);
+  ok(vt && vt.kind === 'video' && /0:01/.test(vt.t), 'a csíkon videó-bélyeg ▶-lel és a hosszal', JSON.stringify(vt));
+
+  // nagyobb, dekódolhatatlan „videó": több darab, bélyeg nélkül
+  const big = Buffer.alloc(1572864, 7);
+  const before2 = Object.keys(st.meta);
+  await upload(p, [{ name: 'nagy.mp4', mimeType: 'video/mp4', buffer: big }]);
+  st = await store(p);
+  const bId = Object.keys(st.meta).find(id => !before2.includes(id));
+  const bm = bId && st.meta[bId];
+  const bParts = Object.entries(st.parts).filter(([k, x]) => x.vid === bId);
+  ok(bm && bm.kind === 'video' && bm.n === 3 && bParts.length === 3 && bParts.every(([k, x]) => JSON.stringify(x).length < 1000000), '1,5 MB → 3 darab, mind 1 MB alatt', JSON.stringify({ n: bm && bm.n, parts: bParts.length }));
+  ok(bm && bm.th === '' && await p.evaluate(id => !!document.querySelector(`[data-torta-thumb="${id}"]`), bId), 'dekódolhatatlan videó is felmegy, bélyeg nélkül is a csíkon van');
+
+  // 100 MB fölött
+  const before3 = Object.keys(st.meta).length, parts3 = Object.keys(st.parts).length;
+  const tul = require('os').tmpdir() + '/torta_tul_' + process.pid + '.mp4';
+  fs.writeFileSync(tul, ''); fs.truncateSync(tul, 101 * 1024 * 1024);   // ritka fájl — a Playwright 50 MB fölötti puffert nem enged
+  await upload(p, [tul]);
+  try { fs.unlinkSync(tul); } catch(e) {}
+  st = await store(p);
+  const err = await p.evaluate(() => (document.querySelector('[data-torta-photoerr]') || {}).textContent || '');
+  ok(/100 MB/.test(err) && Object.keys(st.meta).length === before3 && Object.keys(st.parts).length === parts3, '100 MB fölött hibaüzenet, és semmi nem íródik', err);
+
+  // nézegető: összerakja és lejátssza
+  await p.evaluate(id => document.querySelector(`[data-torta-thumb="${id}"]`).click(), vId);
+  let vv = null;
+  for (let i = 0; i < 20; i++) { await p.waitForTimeout(250); vv = await p.evaluate(() => { const v = document.querySelector('[data-torta-viewervideo]'); return v && { src: v.src.slice(0, 4), rs: v.readyState, pos: document.querySelector('[data-torta-viewerpos]').textContent }; }); if (vv && vv.rs >= 1) break; }
+  ok(vv && vv.src === 'blob' && vv.rs >= 1 && /🎬 0:01/.test(vv.pos), '⚠️ a nézegető a darabokból Blob-URL-t rak össze, és a videó betölt', JSON.stringify(vv));
+  const played = await p.evaluate(() => { const v = document.querySelector('[data-torta-viewervideo]'); v.muted = true; return v.play().then(() => new Promise(r => setTimeout(() => r(v.currentTime), 500))).catch(e => -1); });
+  ok(played > 0, 'a videó lejátszható', played);
+  // a dekódolhatatlan: hibaüzenet, nem akad el
+  await p.evaluate(() => document.querySelector('[data-torta-viewernav="next"]').click());
+  let bad = '';
+  for (let i = 0; i < 20; i++) { await p.waitForTimeout(250); bad = await p.evaluate(() => (document.querySelector('[data-torta-videoload]') || {}).getAttribute ? document.querySelector('[data-torta-videoload]').getAttribute('data-torta-videoload') : ''); if (bad === 'bad') break; }
+  ok(bad === 'bad', 'a nem lejátszható videónál üzenet jelenik meg', bad);
+
+  // törlés: a darabok is
+  await p.keyboard.press('Escape'); await p.waitForTimeout(200);
+  await p.evaluate(id => document.querySelector(`[data-torta-thumb="${id}"]`).click(), vId); await p.waitForTimeout(400);
+  await p.evaluate(() => document.querySelector('[data-torta-photodel]').click()); await p.waitForTimeout(150);
+  await p.evaluate(() => document.querySelector('[data-torta-photodel]').click()); await p.waitForTimeout(600);
+  st = await store(p);
+  ok(!st.meta[vId] && !Object.values(st.parts).some(x => x.vid === vId) && Object.values(st.parts).some(x => x.vid === bId), 'a videó törlésekor a meta ÉS a darabjai eltűnnek (a másik videóé marad)');
+  await p.keyboard.press('Escape'); await p.waitForTimeout(200);
+
   console.log('\n===== 6. KONTROLL: KÓDVÉDELEM FELOLDÁS NÉLKÜL =====');
   await p.evaluate(() => firebase.firestore().collection('config').doc('bingoConfig').set({ tippRequireCode: true }, { merge: true }));
   await mountAs(p, 'p0'); await p.waitForTimeout(900);
   const g = await p.evaluate(() => ({ add: !!document.querySelector('[data-torta-photoadd="e1"]'), thumbs: document.querySelectorAll('[data-torta-thumb]').length }));
-  ok(!g.add && g.thumbs === 2, 'kóddal védett, feloldatlan: a képek látszanak, feltölteni nem lehet', JSON.stringify(g));
+  ok(!g.add && g.thumbs === 3, 'kóddal védett, feloldatlan: a képek látszanak, feltölteni nem lehet', JSON.stringify(g));
 
   ok(errs.length === 0, 'nincs JS hiba', errs.join(' | '));
   await b.close();
