@@ -4672,3 +4672,13 @@ házigazda is. A képek kód nélkül is látszanak (nem pont).
 többi részével azonos). ⚠️ Küldő URL (`tippMailUrl`) nélkül senki nem tud belépni → senki nem lát pontot.
 ⚠️ Tesztekben a Tortán-tesztek init-ben belépnek (`boh_tipp_code_p<i>` + `tippAuth` = `TESZT1`); a kódvédelmi
 blokkok előtte törlik az adott profil kódját. Teszt: `torta_test.js` 7b. blokk.
+
+### ⚠️ A Tortán a kódot NEM jegyzi meg (v10.485)
+Bejelentés: egy közös telefonon a profilt átváltva is látszottak a pontok — a feloldás eszközönként,
+profilonként a localStorage-ba ment (`boh_tipp_code_<pid>`). A Tortán innentől a feloldás CSAK a képernyő
+memóriájában él (`sessCode = { who, code }`): **profilváltáskor (a visszaváltásnál is), újranyitáskor és a
+„Kilépés" gombra** (`data-torta-logout`, a saját sávon) újra kéri. A Tipp a régi marad (megjegyzi — ott a
+kód csak a szerkesztést védi, a tippek amúgy is nyilvánosak). A kód-mező Enterre is felold
+(`data-gate-code`, `data-gate-unlock`), a profilváltó gomb `data-who-switch`.
+⚠️ Tesztekben a Tortán-tesztek egy init-szkripttel minden megnyitáskor beírják a `TESZT1` kódot (mint egy
+felhasználó); a kódvédelmi blokkok `window.__noAutoUnlock = true`-val kapcsolják ki. Teszt: `torta_test.js` 7c.

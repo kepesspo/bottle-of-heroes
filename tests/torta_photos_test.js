@@ -52,7 +52,16 @@ const upload = async (p, files) => {
   const errs = []; p.on('pageerror', e => { if (!/ServiceWorker/.test(e.message)) errs.push(e.message); });
   await p.route('**://**', r => r.request().url().startsWith('file://') ? r.continue() : r.abort());
   await p.addInitScript(stub);
-  await p.addInitScript(`try{for(let i=0;i<10;i++)localStorage.setItem('boh_tipp_code_p'+i,'TESZT1');}catch(e){}`);   // v10.484: a Tortán mindig kódot kér — belépve
+  // v10.485: a Tortán NEM jegyzi meg a kódot — minden megnyitáskor beírjuk (mint egy felhasználó).
+  // `window.__noAutoUnlock = true` alatt nem: ott a kódvédelmet mérjük.
+  await p.addInitScript(() => { setInterval(() => {
+    if (window.__noAutoUnlock) return;
+    const inp = document.querySelector('[data-gate-code]'); if (!inp || inp.__busy) return;
+    inp.__busy = true;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(inp, 'TESZT1');
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    setTimeout(() => { const b = document.querySelector('[data-gate-unlock]'); if (b) b.click(); inp.__busy = false; }, 40);
+  }, 60); });
   await p.addInitScript(`try{localStorage.setItem('boh_onboarded','1');localStorage.setItem('boh_splash','0');}catch(e){}`);
   await p.goto('file://' + ROOT + '/index.html', { waitUntil: 'domcontentloaded' });
   await p.waitForTimeout(3200);
@@ -200,7 +209,7 @@ const upload = async (p, files) => {
 
   console.log('\n===== 6. KONTROLL: KÓDVÉDELEM FELOLDÁS NÉLKÜL =====');
   await p.evaluate(() => firebase.firestore().collection('config').doc('bingoConfig').set({ tippRequireCode: true }, { merge: true }));
-  await p.evaluate(() => localStorage.removeItem('boh_tipp_code_p0'));   // p0 NINCS belépve
+  await p.evaluate(() => { window.__noAutoUnlock = true; });   // p0 NINCS belépve
   await mountAs(p, 'p0'); await p.waitForTimeout(900);
   const g = await p.evaluate(() => ({ add: !!document.querySelector('[data-torta-photoadd="e1"]'), thumbs: document.querySelectorAll('[data-torta-thumb]').length }));
   ok(!g.add && g.thumbs === 3, 'belépés nélkül: a képek látszanak, feltölteni nem lehet', JSON.stringify(g));
