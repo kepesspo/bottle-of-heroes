@@ -4740,3 +4740,40 @@ első megnyitás után már igen.
 
 Teszt: `node tests/force_reload_test.js` (friss eszköz, nyitott app `_fr`-rel és hurok nélkül, zárt app
 egyszer, kontroll, a head megtartja a többi paramétert).
+
+## Winter Wonderland: a DNR a tortán saját estéje — étlap + itallap a TV-re (v10.490)
+Önálló DNR app (`screen === 'winter'`, deep link `?screen=winter`, aliasok: `winterwonderland`, `ww`,
+`etlap`, `menu`; saját manifest, ikon — `node make_winter_logo.js`: hógömb fenyővel, a DNR
+ikon-nyelvén). A központban a „DNR a tortán" után áll (`HUB_ORDER`), kapcsolója a szokásos
+`homeConfig.dnrApps.winter`. A komponensek forrása: `patch_10_490_block.jsx`.
+
+- **Jelszó: `WW_PASSWORD = '2027.03'`** (konstans). A kapu TV-barát számbillentyűzet ponttal
+  (`data-ww-key`), a fizikai billentyűzet is megy (a vessző is pontnak számít), az utolsó jegy
+  után magától ellenőriz. **Az eszköz megjegyzi** (`boh_ww_ok` = maga a jelszó — ha a jelszó
+  változik, újra kéri); a TV-n a lakat-gomb (`data-ww-lock`) léptet ki.
+- **Adat:** `config/winterMenu = { title, subtitle, food:[{ title, items:[{ name, desc, tag }] }],
+  drinks:[…], guestKey, at }`. Amíg nincs mentett lista, a **mintatartalom** (`WW_DEFAULT_MENU`)
+  látszik „Mintatartalom" jelzéssel. A szerkesztő (`data-ww-edit`, vagy az **E** billentyű) a
+  jelszó mögött, a TV-n / laptopon; a név nélküli tétel és az üres szekció mentéskor kimarad.
+- **QR → a vendég telefonja**: `?screen=winter&m=<guestKey>` — **jelszó NÉLKÜL**, csak olvasható,
+  Étlap / Itallap füllel, élőben frissül. A `guestKey`-t az első TV-megnyitás pótolja (a meglévőt
+  soha nem írja felül). Rossz kulcs → „Ez a link már nem érvényes".
+- **A stílus FIX, nem témafüggő** (éjkék, jég, ezüst, arany; havazás canvason — `WinterSnow`,
+  modul-szintű). Betűk **helyben** (`assets/fonts/greatvibes-*`, `cormorant-*`, OFL — `WW Script`,
+  `WW Serif`), hogy a TV hálózati hiba esetén is a téli betűkkel rajzoljon. A Cormorant régies
+  számait a gyökér `lining-nums`-ra állítja. A státuszsáv / `theme-color` a `WW_NIGHT`.
+- **⚠️ A TV-n NINCS görgetés** (`useWinterFit`): a két lap betűszorzója (`--k`) addig zsugorodik,
+  amíg mindkettő kifér; ha egy hasábban `WW_TWO_COL_BELOW` (0,68) alá menne, a lapok **két
+  hasábra** váltanak (`data-ww-cols`), és a szorzó újraindul; vissza egy hasábra csak bő hely
+  mellett (`worst > 2,15`), hogy ne billegjen. Álló kijelzőn / telefonon egymás alatt, görgetve.
+- A vezérlők (Vissza · Szerkesztés · Teljes képernyő · Kilépés) **alul**, csak egérmozgás /
+  billentyű után 3,5 mp-ig — a fejlécben a QR áll, oda nem lóghatnak rá. **F** = teljes képernyő,
+  Wake Lock (a TV nem alszik el).
+- ⚠️ A Firestore-szabályoknak a `config/winterMenu` írását is engedniük kell.
+
+Teszt: `node tests/winter_test.js` (jelszó: rossz / gombokkal / billentyűzettel / lakat / régi
+jelszó → újra kér; TV 1920×1080: két lap, QR a fejlécben, magától létrejött kulcs, nincs görgetés,
+a vezérlők nem takarják a QR-t; 48 tételnél két hasáb és az utolsó tétel is a lapon; szerkesztő →
+store → TV; telefon jelszó nélkül, fülek, élő frissítés, rossz kulcs; központ-kártya + vissza).
+⚠️ A headless Chromium file:// alatt újratöltéskor néha elveszíti a localStorage-ot (az egész
+appban, mérve) — a „megjegyzi" ellenőrzés ezért előre beírt értékkel nyit, nem újratöltéssel.

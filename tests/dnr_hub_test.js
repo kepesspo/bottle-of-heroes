@@ -68,9 +68,10 @@ async function open(b, query, init) {
 
   console.log('\n===== 5. KÁRTYÁK NÉZET =====');
   const c1 = await p.evaluate(() => ({ active: (document.querySelector('[data-hub-card][data-active="1"]') || {}).getAttribute && document.querySelector('[data-hub-card][data-active="1"]').getAttribute('data-hub-card'), n: document.querySelectorAll('[data-hub-card]').length }));
-  ok(c1.active === 'home' && c1.n === 7, 'az első aktív kártya a DNR Games, összesen 7 kártya (v10.430: + Gender Reveal)', JSON.stringify(c1));
+  ok(c1.active === 'home' && c1.n === 8, 'az első aktív kártya a DNR Games, összesen 8 kártya (v10.430: + Gender Reveal, v10.490: + Winter Wonderland)', JSON.stringify(c1));
   const order = await p.evaluate(() => [...document.querySelectorAll('[data-hub-card]')].map(x => x.getAttribute('data-hub-card')));
-  ok(order[2] === 'bingo', '⚠️ a Bingó / DNR a tortán a harmadik kártya (v10.413)', order.join(','));
+  // v10.490: a Winter Wonderland a „DNR a tortán" UTÁN jön — a tortán marad a 3. (ha látszik), és a Bingó a BOX előtt
+  ok(order[2] === (order.includes('torta') ? 'torta' : 'winter') && order.indexOf('bingo') < order.indexOf('jukebox'), '⚠️ a DNR a tortán (ha látszik) a harmadik, utána a Winter Wonderland (v10.413, v10.490)', order.join(','));
   // ⚠️ v10.410: VALÓDI egérkattintás a nyíl közepére (hit-test). Az element.click()
   // átment akkor is, amikor a kártya-sáv rálógott a nyíl-sorra és elnyelte a koppintást.
   const hit = await p.evaluate(() => { const b = document.querySelector('[data-hub-next]'); const r = b.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2; const top = document.elementFromPoint(x, y); return { x, y, own: !!top && (top === b || b.contains(top)) }; });
@@ -98,7 +99,7 @@ async function open(b, query, init) {
   ok(edge.left <= 60 && edge.right <= 60, '⚠️ 2000 px-en a DNR balra, az admin jobbra a szélen', JSON.stringify(edge));
   await p.setViewportSize({ width: 390, height: 844 });
   await click(p, '[data-hub-next]'); await p.waitForTimeout(400);
-  ok(await p.evaluate(() => !document.querySelector('nav[aria-label="Gyorsváltó"]') && document.querySelectorAll('[data-dnr-hub] img').length <= 7), '⚠️ nincs alsó kerek ikonsor (csak a kártyák ikonjai)');
+  ok(await p.evaluate(() => !document.querySelector('nav[aria-label="Gyorsváltó"]') && document.querySelectorAll('[data-dnr-hub] img').length <= document.querySelectorAll('[data-hub-card]').length), '⚠️ nincs alsó kerek ikonsor (csak a kártyák ikonjai)');
   // a régi „Rács" beállítás (boh_hub_view=grid) sem hozza vissza a rácsot
   await p.evaluate(() => localStorage.setItem('boh_hub_view', 'grid'));
   await p.reload({ waitUntil: 'domcontentloaded' }); await p.waitForTimeout(3200);
