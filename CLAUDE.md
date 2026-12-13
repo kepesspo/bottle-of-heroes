@@ -4834,3 +4834,8 @@ amaretto + vodka + tejszín, JÉG NÉLKÜL: előre hűtött hozzávalók, fagyas
 (Alkoholmentes pezsgő · **Rudolph's Red Punch** — meleg almalé + fűszeres gyümölcstea + vörösáfonya-lekvár ·
 **Frosty Elderflower Fizz** — hűtött bodzás-citrusos tea + alkoholmentes pezsgő, cukros perem). A
 „Melegítők" szekció megszűnt. Ugyanaz a szabály: egy MENTETT `config/winterMenu` felülírja az alapot.
+
+### Winter Wonderland: bor nélkül (v10.495)
+A bor lekerült az itallapról; az első szekció neve „Pezsgő & bor" → **„Pezsgő"** (egy tétel: Pezsgő).
+Az alkoholmentes pezsgő marad az Alkoholmentes szekcióban. Az alapétlap így 3 fogás + 6 ital
+(`winter_test` 1. blokk). Egy MENTETT `config/winterMenu` ezt is felülírja.
