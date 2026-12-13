@@ -4789,3 +4789,29 @@ Teszt: `winter_test.js` 7. blokk — **pixel-mérés** (képernyőkép-különbs
 látszik, a halvány fényudvar kiszűrve): a szavak tintája között és a felirat alatt is ≥ 6 px.
 A **kontroll** a régi beállítással (szóköznyi rés, szoros sor) méri az átfedést — enélkül a zöld
 nem bizonyítana semmit.
+
+## Winter Wonderland: Hógolyó-csata minijáték + a valódi fogások (v10.492)
+**A TV-n** a vezérlősáv „Hógolyó-csata" gombja (`data-ww-game`, vagy a **G** billentyű) lobbyt nyit:
+két csapat (`WW_TEAMS`: **Jégcsapok** kék · **Rénszarvasok** narancs), középen a QR („Csatlakozz"),
+Indítás (`data-ww-sb-start`, Enter) → 3-2-1 → **30 mp** → eredmény („X nyert!", „Y: egy korty!",
+legjobb dobó) → „Új csata" / „Vissza az étlaphoz" (Esc). Játék közben az étlap `visibility:hidden`.
+**A telefonon** (a QR-link) a lobby indulására MAGÁTÓL a játékra vált (`WinterGuest`): név →
+„Csatlakozom" → a **kisebb** csapatba ül (csapatcsere a lobbyban), **felfelé húzás = 1 hógolyó**
+(lefelé / 30 px-nél rövidebb nem), **rázás = 2** (iOS-en engedély a Csatlakozom koppintásával).
+Az „Étlap" gomb vissza, onnan a „csatlakozz" sáv (`data-ww-sb-open`) visz be újra.
+- Adat: `config/winterGame = { phase:'off'|'lobby'|'count'|'play'|'end', run, dur, countAt, playAt,
+  endAt, result }` és `winterThrows/<run>_<pid> = { run, pid, name, team, n }`.
+- **⚠️ Csak a TV ír fázist**, a saját időbélyegeiből ütemezve (egy újratöltött TV is folytatja); a
+  telefon csak a saját `n`-jét. A telefon órája a `play` VÉTELÉTŐL számol, nem a TV órájához.
+- **⚠️ A telefon nem dobásonként ír**: 400 ms-onként feltölti az ÖSSZES dobását (`n`, nem
+  növekmény — egy elveszett írás nem visz el dobást); a vége után a TV `WW_SB_SETTLE_MS`-ig vár.
+- Új lobby = új `run`, a régi körök dobás-dokumentumai törlődnek; a már csatlakozott telefon
+  ugyanazzal a névvel és csapattal magától újra beül (`boh_ww_name`, `boh_ww_team`, `boh_ww_pid`).
+- Teszt-fogódzó: `window.__wwSbSpeed` (pl. 0.1) az egész ütemet skálázza.
+- ⚠️ A Firestore-szabályoknak a `config/winterGame` és a `winterThrows` írását is engedniük kell.
+
+**Az alapétlap a valódi menü** (`WW_DEFAULT_MENU`: Christmas Cheese Tree · Winter Pork Tenderloin ·
+Winter Wonderland Cheesecake, az összetevők ` · `-tal), a felirat „DNR · The Winter Edition". Az
+itallap még minta. Ez csak akkor látszik, ha a `config/winterMenu`-ben nincs mentett lista — egy
+már mentett étlapot NEM ír felül. A szerkesztő leírás-mezője 180 karakterig enged.
+Teszt: `node tests/winter_snowball_test.js`.
