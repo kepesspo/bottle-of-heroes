@@ -4825,3 +4825,12 @@ pezsgő · Bor) · **Koktélok** (két Baileys-alapú: White Christmas, Hot Coco
 koktélok** (Rudolph's Punch, Frosty Apple Fizz) — a koktélok neve és összetevője JAVASLAT, a
 szervezők a Szerkesztésben írják át. Ez az alapétlap (`WW_DEFAULT_MENU`) — egy már MENTETT
 `config/winterMenu` felülírja, azt a TV-n a Szerkesztésben kell átírni.
+
+### Winter Wonderland: a végleges itallap (v10.494)
+A koktélok a tulajdonos OTTHONI készletéből (fotók alapján) állnak össze, és a felosztás alkohol szerint
+megy: **Pezsgő & bor** (Pezsgő · Bor — bor CSAK alkoholos) · **Koktélok** (két Baileys-alapú:
+**Merry Chai-stmas** — meleg, Kashmir chai + Baileys + méz + tejszínhab; **Nutcracker Cream** — Baileys +
+amaretto + vodka + tejszín, JÉG NÉLKÜL: előre hűtött hozzávalók, fagyasztott pohár) · **Alkoholmentes**
+(Alkoholmentes pezsgő · **Rudolph's Red Punch** — meleg almalé + fűszeres gyümölcstea + vörösáfonya-lekvár ·
+**Frosty Elderflower Fizz** — hűtött bodzás-citrusos tea + alkoholmentes pezsgő, cukros perem). A
+„Melegítők" szekció megszűnt. Ugyanaz a szabály: egy MENTETT `config/winterMenu` felülírja az alapot.
