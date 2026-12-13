@@ -33,6 +33,35 @@ async function open(b, query, init, vp) {
 const UNLOCK = "localStorage.setItem('boh_ww_ok','2027.03');";
 const seed = (doc) => `window.__fbStore = window.__fbStore || {}; window.__fbStore.config = Object.assign(window.__fbStore.config || {}, { winterMenu: ${JSON.stringify(doc)} });`;
 
+
+// v10.491: a kézírásos cím VALÓDI tintája (a hurkok kilógnak a dobozból, a getBoundingClientRect
+// nem látja). Képernyőkép-különbség: minden rész külön látszik, a többi `visibility:hidden`; a
+// referencia, amikor egyik sem látszik. A tinta = ahol a különbség nagy (a halvány fényudvar nem).
+async function inkBoxes(p, areaSel, partSels) {
+  await p.evaluate(() => { document.querySelectorAll('[data-ww-snow]').forEach(c => c.style.display = 'none'); });
+  const area = await p.$(areaSel);
+  const parts = await p.evaluate(sels => sels.flatMap(s => [...document.querySelectorAll(s)].map((el, i) => { el.setAttribute('data-ink-part', s + '#' + i); return s + '#' + i; })), partSels);
+  const show = (only) => p.evaluate(o => document.querySelectorAll('[data-ink-part]').forEach(el => { el.style.visibility = el.getAttribute('data-ink-part') === o ? 'visible' : 'hidden'; }), only);
+  await show(null); await p.waitForTimeout(80);
+  const ref = (await area.screenshot()).toString('base64');
+  const out = {};
+  for (const part of parts) {
+    await show(part); await p.waitForTimeout(80);
+    const img = (await area.screenshot()).toString('base64');
+    out[part] = await p.evaluate(async ([a, b]) => {
+      const load = async src => { const im = new Image(); im.src = 'data:image/png;base64,' + src; await im.decode(); const cv = document.createElement('canvas'); cv.width = im.width; cv.height = im.height; const cx = cv.getContext('2d'); cx.drawImage(im, 0, 0); return cx.getImageData(0, 0, im.width, im.height); };
+      const A = await load(a), B = await load(b); let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
+      for (let y = 0; y < A.height; y++) for (let x = 0; x < A.width; x++) {
+        const i = (y * A.width + x) * 4;
+        if (Math.abs(A.data[i] - B.data[i]) + Math.abs(A.data[i + 1] - B.data[i + 1]) + Math.abs(A.data[i + 2] - B.data[i + 2]) > 160) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      }
+      return x1 < 0 ? null : { l: x0, r: x1, t: y0, b: y1 };
+    }, [ref, img]);
+  }
+  await p.evaluate(() => document.querySelectorAll('[data-ink-part]').forEach(el => { el.style.visibility = ''; el.removeAttribute('data-ink-part'); }));
+  return out;
+}
+
 (async () => {
   const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium-1194/chrome-linux/chrome' });
 
@@ -75,7 +104,7 @@ const seed = (doc) => `window.__fbStore = window.__fbStore || {}; window.__fbSto
     const qrImg = document.querySelector('[data-ww-qrimg]');
     const boxes = [...document.querySelectorAll('[data-ww-fitbox]')].map(b => ({ need: b.firstElementChild.scrollHeight, avail: b.clientHeight }));
     return { food, drinks, qr, key: store && store.guestKey, qrOk: !!(qrImg && /^data:image\/png/.test(qrImg.src)), boxes,
-      pageScroll: document.documentElement.scrollHeight - innerHeight, title: (document.querySelector('[data-ww-title]') || {}).textContent,
+      pageScroll: document.documentElement.scrollHeight - innerHeight, title: [...document.querySelectorAll('[data-ww-title] [data-ww-titleword]')].map(w => w.textContent).join(' '),
       cols: [...document.querySelectorAll('[data-ww-cols]')].map(x => x.getAttribute('data-ww-cols')).join(','),
       sample: !!document.querySelector('[data-ww-sample]'), items: document.querySelectorAll('[data-ww-item]').length, wide: document.querySelector('[data-ww-board]').getAttribute('data-ww-wide') };
   });
@@ -172,6 +201,40 @@ const seed = (doc) => `window.__fbStore = window.__fbStore || {}; window.__fbSto
   await click(p, '[data-ww-back]'); await p.waitForTimeout(800);
   ok(await p.evaluate(() => document.querySelector('[data-dnr-hub]') && !document.querySelector('[data-ww-screen]')), 'a vissza a központba visz');
   await p.close();
+
+  console.log('\n===== 7. A CÍM NEM LÓG BELE SEMMIBE (v10.491, pixel-mérés) =====');
+  const titleCheck = async (label, query, init, vp, area, sub) => {
+    const pg = await open(b, query, init, vp);
+    const ink = await inkBoxes(pg, area, (sub ? [sub] : []).concat(['[data-ww-titleword]']));
+    const words = Object.keys(ink).filter(k => k.startsWith('[data-ww-titleword]')).map(k => ink[k]);
+    const s = sub ? ink[sub + '#0'] : null;
+    ok(words.length === 2 && words.every(Boolean), label + ': a cím két szava külön rajzolódik', words.length);
+    if (words.length === 2 && words.every(Boolean)) {
+      const sameLine = words[1].t < words[0].b && words[0].t < words[1].b;
+      if (sameLine) ok(words[1].l - words[0].r >= 6, '⚠️ ' + label + ': „Winter" és „Wonderland" tintája nem ér össze', (words[1].l - words[0].r) + ' px rés');
+      if (s) ok(Math.min(...words.map(w => w.t)) - s.b >= 6, '⚠️ ' + label + ': a cím hurka nem lóg bele a „DNR A TORTÁN" sorba', (Math.min(...words.map(w => w.t)) - s.b) + ' px rés');
+    }
+    await pg.close();
+  };
+  await titleCheck('TV 1920×1080', '?screen=winter', UNLOCK, { width: 1920, height: 1080 }, '[data-ww-head]', '[data-ww-subtitle]');
+  await titleCheck('TV 1366×768', '?screen=winter', UNLOCK, { width: 1366, height: 768 }, '[data-ww-head]', '[data-ww-subtitle]');
+  await titleCheck('telefon', '?screen=winter&m=KEY9', seed(doc), { width: 390, height: 844 }, '[data-ww-guest] > div > div', null);
+  // KONTROLL: a régi (v10.490) beállítással — sima szóköznyi rés, a felirat közvetlenül a cím
+  // fölött, szoros sor — a mérésnek el KELL kapnia az átfedést; különben a fenti OK semmit nem bizonyít.
+  {
+    const pg = await open(b, '?screen=winter', UNLOCK, { width: 1920, height: 1080 });
+    await pg.evaluate(() => {
+      const t = document.querySelector('[data-ww-title]'); t.style.lineHeight = '1.02'; t.style.fontSize = '11.5vh';
+      document.querySelector('[data-ww-titlewords]').style.columnGap = '0.17em';
+      document.querySelector('[data-ww-subtitle]').style.marginBottom = '0';
+    });
+    await pg.waitForTimeout(200);
+    const ink = await inkBoxes(pg, '[data-ww-head]', ['[data-ww-subtitle]', '[data-ww-titleword]']);
+    const w0 = ink['[data-ww-titleword]#0'], w1 = ink['[data-ww-titleword]#1'], sb = ink['[data-ww-subtitle]#0'];
+    ok(w0 && w1 && sb && (w1.l - w0.r < 6 || Math.min(w0.t, w1.t) - sb.b < 6), 'kontroll: a régi beállítással a mérés jelzi az átfedést', JSON.stringify({ szo: w1 && w0 && w1.l - w0.r, felirat: sb && Math.min(w0.t, w1.t) - sb.b }));
+    await pg.close();
+  }
+  await titleCheck('jelszó-kapu', '?screen=winter', '', { width: 1920, height: 1080 }, '[data-ww-gatetitle]', null);
 
   await b.close();
   console.log(fail ? `\n❌ ${fail} HIBA` : '\n✅ MINDEN ELLENORZES RENDBEN');

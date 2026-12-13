@@ -4777,3 +4777,15 @@ a vezérlők nem takarják a QR-t; 48 tételnél két hasáb és az utolsó tét
 store → TV; telefon jelszó nélkül, fülek, élő frissítés, rossz kulcs; központ-kártya + vissza).
 ⚠️ A headless Chromium file:// alatt újratöltéskor néha elveszíti a localStorage-ot (az egész
 appban, mérve) — a „megjegyzi" ellenőrzés ezért előre beírt értékkel nyit, nem újratöltéssel.
+
+### Winter Wonderland: a kézírásos cím nem lóg bele semmibe (v10.491)
+Bejelentés (képpel): a „Winter Wonderland" cím a „DNR A TORTÁN" feliratba lógott, és a két szó is
+egymásba ért. A Great Vibes nagy „W"-jének hurka balra és felfelé kilóg a saját dobozából, ezért a
+`getBoundingClientRect` nem látja.
+- A cím **szavanként** áll (`wwTitleWords` → `data-ww-titleword`), flex-réssel (`WW_WORD_GAP` =
+  0,36 em) — a szerkeszthető címre is, a TV-n, a kapun és a telefonon egyaránt.
+- A felirat és a cím között hely van (`marginBottom` a feliraton, a cím `lineHeight:1.1`).
+Teszt: `winter_test.js` 7. blokk — **pixel-mérés** (képernyőkép-különbség, minden rész külön
+látszik, a halvány fényudvar kiszűrve): a szavak tintája között és a felirat alatt is ≥ 6 px.
+A **kontroll** a régi beállítással (szóköznyi rés, szoros sor) méri az átfedést — enélkül a zöld
+nem bizonyítana semmit.
