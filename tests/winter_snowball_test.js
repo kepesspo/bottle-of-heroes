@@ -139,7 +139,7 @@ const MENU = { guestKey: 'KEY1', title: 'Winter Wonderland', subtitle: 'DNR · T
   p = await open(b, '?screen=winter&m=KEY1', seed({ winterMenu: MENU }), PHONE);
   ok(await has(p, '[data-ww-guestlist]') && !(await has(p, '[data-ww-sb-open]')), 'játék-dokumentum nélkül is');
   const items = await p.evaluate(() => [...document.querySelectorAll('[data-ww-itemname]')].map(e => e.textContent).join(' | '));
-  ok(/Christmas Cheese Tree/.test(items) && /Winter Pork Tenderloin/.test(items) && /Winter Wonderland Cheesecake/.test(items), 'az alapétlap a valódi három fogás', items);
+  ok(/Holly Jolly Camembert/.test(items) && /Truffle Snow Pork/.test(items) && /Winter Wonderland Cheesecake/.test(items), 'az alapétlap a valódi három fogás', items);
   await p.close();
 
   await b.close();

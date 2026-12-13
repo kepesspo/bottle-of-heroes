@@ -4810,8 +4810,18 @@ Az „Étlap" gomb vissza, onnan a „csatlakozz" sáv (`data-ww-sb-open`) visz 
 - Teszt-fogódzó: `window.__wwSbSpeed` (pl. 0.1) az egész ütemet skálázza.
 - ⚠️ A Firestore-szabályoknak a `config/winterGame` és a `winterThrows` írását is engedniük kell.
 
-**Az alapétlap a valódi menü** (`WW_DEFAULT_MENU`: Christmas Cheese Tree · Winter Pork Tenderloin ·
+**Az alapétlap a valódi menü** (`WW_DEFAULT_MENU`: Holly Jolly Camembert · Truffle Snow Pork ·
 Winter Wonderland Cheesecake, az összetevők ` · `-tal), a felirat „DNR · The Winter Edition". Az
 itallap még minta. Ez csak akkor látszik, ha a `config/winterMenu`-ben nincs mentett lista — egy
 már mentett étlapot NEM ír felül. A szerkesztő leírás-mezője 180 karakterig enged.
 Teszt: `node tests/winter_snowball_test.js`.
+
+### Winter Wonderland: kreatív fogásnevek (v10.493)
+Tulajdonosi választás: az előétel **Holly Jolly Camembert** (a leveles tészta karácsonyfa és a nap
+alakú tészta, közepén sült camembert-tel — EGY tételként), a főétel **Truffle Snow Pork** (a fehér
+szarvasgombás püré a „hó"; a „Tenderloin" szót a vendégek nem ismernék). A desszert marad
+**Winter Wonderland Cheesecake**. Az itallap is a valódi: **Pezsgő & bor** (Pezsgő · Alkoholmentes
+pezsgő · Bor) · **Koktélok** (két Baileys-alapú: White Christmas, Hot Cocoa Hug) · **Alkoholmentes
+koktélok** (Rudolph's Punch, Frosty Apple Fizz) — a koktélok neve és összetevője JAVASLAT, a
+szervezők a Szerkesztésben írják át. Ez az alapétlap (`WW_DEFAULT_MENU`) — egy már MENTETT
+`config/winterMenu` felülírja, azt a TV-n a Szerkesztésben kell átírni.

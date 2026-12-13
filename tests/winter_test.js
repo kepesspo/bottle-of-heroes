@@ -109,7 +109,7 @@ async function inkBoxes(p, areaSel, partSels) {
       sample: !!document.querySelector('[data-ww-sample]'), items: document.querySelectorAll('[data-ww-item]').length, wide: document.querySelector('[data-ww-board]').getAttribute('data-ww-wide') };
   });
   ok(tv.wide === '1' && tv.food && tv.drinks && Math.abs(tv.food.top - tv.drinks.top) < 2 && tv.food.right < tv.drinks.left, 'két oszlop egymás mellett: Étlap | Itallap', JSON.stringify([tv.food && tv.food.left, tv.drinks && tv.drinks.left]));
-  ok(tv.title === 'Winter Wonderland' && tv.sample && tv.items === 9, 'a mintatartalom (3 fogás + 6 ital) a címmel, „Mintatartalom" jelzéssel', tv.items);
+  ok(tv.title === 'Winter Wonderland' && tv.sample && tv.items === 10, 'a mintatartalom (3 fogás + 7 ital) a címmel, „Mintatartalom" jelzéssel', tv.items);
   ok(!!tv.key && tv.qrOk && tv.qr && tv.qr.top < 260, '⚠️ a vendég-kulcs magától létrejött, és a QR a fejlécben áll', tv.key);
   ok(tv.boxes.length === 2 && tv.boxes.every(x => x.need <= x.avail + 1) && tv.pageScroll <= 0, 'minden kifér, nincs görgetés', JSON.stringify(tv.boxes));
   ok(tv.cols === '1,1', 'kontroll: a rövid lap EGY hasábban marad', tv.cols);
