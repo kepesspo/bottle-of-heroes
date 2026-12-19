@@ -114,6 +114,9 @@ const loadPlayers = async (p) => {
   await loadPlayers(p);
   ok(/Sere|Kecsi|Luca/.test(await txt(p)), 'betöltöttek a játékosok');
   ok(await tap(p, 'Tovább') !== null, 'tovább a játékokhoz');
+  // v10.348 óta a lista DNR-módban nyit — a Lóverseny csak a teljes listán van.
+  await p.evaluate(() => { const c = document.querySelector('button[data-chip="dnr"]'); if (c) c.click(); });
+  await p.waitForTimeout(400);
 
   // Kifejezetten a Loversenyt valasztjuk — ez tette a callbacket a gameMeta-ba
   const picked = await p.evaluate(() => {

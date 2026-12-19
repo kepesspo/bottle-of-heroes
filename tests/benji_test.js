@@ -1,0 +1,277 @@
+// v10.498 — „Benji kedvence": földrajz-kvíz, a szobához csatlakozó telefonokkal
+//
+// Amit ez a teszt őriz:
+//  1. az ADAT: 197 ország, egyedi kód és név, érvényes régió/ismertség, minden
+//     zászló-fájl megvan, és a körvonal-lista (`BENJI_SHAPE_IDS`) PONTOSAN az
+//     asset kulcsai — enélkül egy hiányzó körvonal üres kérdést adna;
+//  2. a kérdésgenerátor: 4 különböző válasz, a jó benne van, a sáv-határ közeli
+//     ország nem kap népesség-kérdést, és a hasonló zászlók nem kerülnek egymás mellé;
+//  3. HOST + KÉT TELEFON egy szobán, 250 ms-os pillanatkép-késéssel: a host nem
+//     mutatja, ki mit válaszolt, a felfedés a pontot és a (nehézséggel SZORZOTT)
+//     kortyot könyveli, az első segítség ingyenes, a második egy korty, a kifutás
+//     korty, a végén a győztes partipontot kap;
+//  4. offline (egy telefon, körbejár) és a beállító lap.
+const { chromium } = require('/opt/node22/lib/node_modules/playwright');
+const fs = require('fs');
+const ROOT = '/home/user/bottle-of-heroes';
+const stub = fs.readFileSync(ROOT + '/tests/fbstub.js', 'utf8');
+let fail = 0;
+const ok = (c, l, e) => { console.log((c ? '  OK   ' : '  HIBA ') + l + (e !== undefined ? '  → ' + e : '')); if (!c) fail++; };
+
+const PL = [{ id:'p0', name:'Sere',  color:'#E07A5F', points:0, drinks:0 },
+            { id:'p1', name:'Kecsi', color:'#4FC2A0', points:0, drinks:0 },
+            { id:'p2', name:'Vivi',  color:'#A78BFA', points:0, drinks:0 }];
+const CODE = '880022';
+const LAG = 250;
+const SRC = fs.readFileSync(ROOT + '/app.src.html', 'utf8');
+
+const st = p => p.evaluate(c => (window.__fbStore['rooms'][c] || {}).benjiState || null, CODE);
+const txt = (p, sel) => p.evaluate(s => { const e = document.querySelector(s); return e ? e.innerText : ''; }, sel);
+const click = (p, sel) => p.evaluate(s => { const e = document.querySelector(s); if (!e) return 'NINCS'; if (e.disabled) return 'TILTOTT'; e.click(); return 'ok'; }, sel);
+const waitFor = async (p, fn, ms = 4000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await fn()) return true; await p.waitForTimeout(80); } return false; };
+
+(async () => {
+  // ── 1. ADAT (böngésző nélkül is ellenőrizhető részek) ──
+  console.log('\n===== 1. ADAT =====');
+  const rows = fs.readFileSync(ROOT + '/benji_countries.txt', 'utf8').trim().split('\n').map(l => l.split('|'));
+  ok(rows.length === 197, '197 ország', rows.length);
+  ok(new Set(rows.map(r => r[0])).size === 197, 'egyedi országkódok');
+  ok(new Set(rows.map(r => r[1])).size === 197, 'egyedi magyar nevek');
+  ok(rows.every(r => ['eu','as','af','am','oc'].includes(r[4])), 'minden régió érvényes');
+  ok(rows.every(r => ['1','2','3','4'].includes(r[5])), 'minden ismertség 1–4');
+  ok(rows.every(r => +r[3] > 0), 'minden lakosság pozitív szám');
+  const caps = rows.filter(r => r[2] !== '-').map(r => r[2]);
+  ok(new Set(caps).size === caps.length, 'nincs két azonos főváros');
+  const noFlag = rows.filter(r => !fs.existsSync(ROOT + '/assets/flags/' + r[0].toLowerCase() + '.svg')).map(r => r[0]);
+  ok(noFlag.length === 0, 'minden országnak van zászló-fájlja', noFlag.join(','));
+  const shapes = JSON.parse(fs.readFileSync(ROOT + '/assets/benji_shapes_v1.json', 'utf8'));
+  const m = SRC.match(/const BENJI_SHAPE_IDS = new Set\('([A-Z ]+)'\.split/);
+  const inSrc = m ? m[1].split(' ').sort() : [];
+  ok(JSON.stringify(inSrc) === JSON.stringify(Object.keys(shapes).sort()), 'a BENJI_SHAPE_IDS pontosan az asset kulcsai', inSrc.length + ' / ' + Object.keys(shapes).length);
+  ok(['HU','IT','JP','US','FR','NO','CL'].every(k => shapes[k] && shapes[k].length > 200), 'a jellegzetes körvonalak megvannak');
+  ok(!shapes.VA && !shapes.TV && !shapes.MC, 'pöttynyi országnak nincs körvonal-kérdése');
+  ok(SRC.includes("_ovCurG === 'benji'"), 'az observer-váltó ismeri a játékot');
+  ok(SRC.includes("if (gameId === 'benji') return <BenjiGame"), 'a GameContent rendereli');
+  ok(/SOLO_GAME_IDS = \[[^\]]*'benji'/.test(SRC), 'önálló játék (SOLO_GAME_IDS)');
+
+  const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium-1194/chrome-linux/chrome' });
+  const p = await b.newPage({ viewport: { width: 402, height: 2100 } });
+  const errs = [];
+  p.on('pageerror', e => { if (!/ServiceWorker/.test(e.message)) errs.push(e.message); });
+  await p.route('**://**', r => r.request().url().startsWith('file://') ? r.continue() : r.abort());
+  await p.addInitScript(stub);
+  await p.addInitScript(`try{localStorage.setItem('boh_onboarded','1');localStorage.setItem('boh_splash','0');}catch(e){}`);
+  await p.goto('file://' + ROOT + '/index.html', { waitUntil: 'domcontentloaded' });
+  await p.waitForTimeout(3200);
+
+  // ── 2. KÉRDÉSGENERÁTOR ──
+  console.log('\n===== 2. KERDESGENERATOR =====');
+  const gen = await p.evaluate(() => {
+    const cfg = benjiCfgOf({ benjiConfig: { fame: 4, count: 150 } });
+    const bad = []; let n = 0, pops = 0, flags = 0, shapesN = 0;
+    for (let k = 0; k < 6; k++) {
+      const qs = benjiBuildQuestions(cfg);
+      n += qs.length;
+      const ids = qs.map(q => q.c);
+      if (new Set(ids).size !== ids.length) bad.push('ismétlődő ország egy menetben');
+      qs.forEach(q => {
+        const c = BENJI_BY_ID[q.c];
+        if (q.o.length !== 4 || new Set(q.o).size !== 4) bad.push('nem 4 különböző válasz: ' + q.c + ' ' + q.t);
+        if (q.a < 0 || q.a > 3) bad.push('rossz index ' + q.c);
+        if (q.t === 'cap' && q.o[q.a] !== c.cap) bad.push('rossz főváros ' + q.c);
+        if (q.t === 'pop') { pops++; if (benjiPopNear(c.pop)) bad.push('határ közeli lakosság ' + q.c); if (+q.o[q.a] !== benjiPopBand(c.pop)) bad.push('rossz sáv ' + q.c); }
+        if (q.t === 'flag') { flags++; for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) if (benjiLooksAlike(q.o[i], q.o[j])) bad.push('hasonló zászlók ' + q.o[i] + q.o[j]); }
+        if (q.t === 'shape') { shapesN++; if (q.o.some(x => !BENJI_SHAPE_IDS.has(x))) bad.push('körvonal nélküli opció ' + q.c); }
+        if ((q.t === 'flag' || q.t === 'shape') && q.o[q.a] !== q.c) bad.push('rossz jó-válasz ' + q.c);
+      });
+    }
+    const eu = benjiBuildQuestions(benjiCfgOf({ benjiConfig: { regions: ['eu'], fame: 1, count: 10 } }));
+    return { bad: bad.slice(0, 5), n, pops, flags, shapesN, euOk: eu.length === 10 && eu.every(q => BENJI_BY_ID[q.c].reg === 'eu' && BENJI_BY_ID[q.c].fame === 1) };
+  });
+  ok(gen.bad.length === 0, `${gen.n} generált kérdés mind szabályos (pop ${gen.pops}, zászló ${gen.flags}, körvonal ${gen.shapesN})`, gen.bad.join(' | '));
+  ok(gen.euOk, 'a régió- és ismertség-szűrő tart (Európa, ★)');
+  const helpOk = await p.evaluate(() => { const q = { a: 2, o: ['a','b','c','d'] }; const r = benjiHelpRemoved(q, 3, 'p1'); return r.length === 2 && !r.includes(2) && JSON.stringify(r) === JSON.stringify(benjiHelpRemoved(q, 3, 'p1')); });
+  ok(helpOk, 'a Segítség két ROSSZ választ vesz el, determinisztikusan');
+
+  // A körvonal tényleg kirajzolódik (file:// alatt a fetch nem megy, ezért a
+  // gyorsítótárat töltjük fel — élesben a `benjiLoadShapes` teszi ugyanezt).
+  const shapeDraw = await p.evaluate(j => {
+    _benjiShapes = j;
+    const d = document.createElement('div'); d.id = '__shp'; document.body.appendChild(d);
+    ReactDOM.createRoot(d).render(React.createElement(BenjiQuestionCard, { q: { t:'shape', c:'IT', o:['IT','DE','AT','GR'], a:0 }, big:true }));
+    return new Promise(r => setTimeout(() => { const path = document.querySelector('#__shp [data-benji-shape="IT"] path'); const bb = path && path.getBBox(); d.remove(); r(bb ? Math.round(bb.width) + 'x' + Math.round(bb.height) : null); }, 300));
+  }, shapes);
+  ok(!!shapeDraw && +shapeDraw.split('x')[1] > 80, 'a körvonal kirajzolódik (Olaszország, a doboz magasságát kitölti)', shapeDraw);
+
+  // ── 3. HOST + KÉT TELEFON ──
+  console.log('\n===== 3. HOST + KET TELEFON =====');
+  await p.evaluate(({ pl, code, lag }) => {
+    window.__benjiSpeed = 0.25;   // 20 mp → 5 mp
+    window.__fbStore['rooms'] = { [code]: { code, players: pl, gameIdx: 0, selectedGames: ['benji'] } };
+    window.__res = null; window.__adv = null; window.__live = [];
+    const r0 = document.getElementById('root'); if (r0) r0.style.display = 'none';
+    const mk = (id, top) => { const d = document.createElement('div'); d.id = id; d.style.cssText = `position:absolute;left:0;top:${top}px;width:402px;height:700px;overflow:auto;z-index:9;background:#fff`; document.body.appendChild(d); return d; };
+    ReactDOM.createRoot(mk('__host', 0)).render(React.createElement(BenjiGame, {
+      gameIdx: 0, players: pl, roomCode: code, drinkMult: 3,
+      gameMeta: { benjiConfig: { count: 4, secs: 20, types: ['cap','flag','pop','shape'], fame: 2 } },
+      onResult: r => { window.__res = r; }, onAdvance: (dm, pm) => { window.__adv = { dm, pm }; },
+      onLiveDrinkUpdate: m => { window.__live.push(m); } }));
+    const phone = (id, top) => {
+      function W() {
+        const [room, setRoom] = React.useState(() => window.__fbStore['rooms'][code]);
+        React.useEffect(() => firebase.firestore().collection('rooms').doc(code)
+          .onSnapshot(s => { const d = s.data() || null; setTimeout(() => setRoom(d), lag); }), []);
+        if (!room) return null;
+        return React.createElement(BenjiObserverView, { code, room, observerName: null });
+      }
+      ReactDOM.createRoot(mk(id, top)).render(React.createElement(W));
+    };
+    phone('__k', 700); phone('__v', 1400);
+  }, { pl: PL, code: CODE, lag: LAG });
+  await p.waitForTimeout(900);
+
+  // a host nem játszik
+  const skip = await p.evaluate(() => { const x = [...document.querySelectorAll('button')].find(y => /nem játszik/.test(y.textContent)); if (!x) return false; x.click(); return true; });
+  ok(skip, 'a host kihagyhatja magát („nem játszik")');
+  await p.waitForTimeout(400);
+  ok((await st(p)) && (await st(p)).phase === 'lobby', 'a szobában lobby állapot');
+  ok(await click(p, '#__k [data-benji-pick="p1"]') === 'ok', 'Kecsi kiválasztja magát a telefonján');
+  ok(await click(p, '#__v [data-benji-pick="p2"]') === 'ok', 'Vivi kiválasztja magát');
+  await p.waitForTimeout(LAG + 500);
+  ok(/Bent vagy/.test(await txt(p, '#__k')), 'a telefonon: „Bent vagy!"');
+  ok(/Indulhat \(2 játékos\)/.test(await txt(p, '#__host')), 'a host lobbyja 2 csatlakozottat lát', (await txt(p, '[data-benji-start]')));
+  await click(p, '[data-benji-start]');
+  await p.waitForTimeout(LAG + 500);
+  let s = await st(p);
+  ok(s && s.phase === 'q' && s.qs.length === 4 && JSON.stringify(s.joined) === '["p1","p2"]', 'indulás: 4 kérdés, a két csatlakozott játszik', s && JSON.stringify([s.phase, s.qs.length, s.joined]));
+  ok(/KÉRDÉS 1 \/ 4/.test(await txt(p, '#__host')), 'a host mutatja a számlálót (1 / 4)');
+  ok(await p.evaluate(() => !!document.querySelector('#__host [role="timer"]')), 'a host mutatja az órát (közös BohTimer)');
+
+  // 1. kérdés: Kecsi jó, Vivi rossz
+  let q = s.qs[0]; let wrong = [0,1,2,3].find(i => i !== q.a);
+  await click(p, `#__k [data-benji-opt="${q.a}"]`);
+  await p.waitForTimeout(60);
+  ok(/Beküldve/.test(await txt(p, '#__k')), 'a beküldés AZONNAL látszik a telefonon (a pillanatkép előtt)');
+  await p.waitForTimeout(LAG + 200);
+  const doneK = await p.evaluate(() => [...document.querySelectorAll('#__host [data-benji-done="1"]')].length);
+  const hostOptStates = await p.evaluate(() => [...document.querySelectorAll('#__host [data-benji-opt]')].map(x => x.getAttribute('data-benji-optstate')).join(','));
+  ok(doneK === 1 && (await st(p)).phase === 'q', 'a host látja, hogy EGY ember válaszolt, a kör még fut');
+  ok(hostOptStates === ',,,', 'a host NEM mutatja, ki mit válaszolt', hostOptStates);
+  await click(p, `#__v [data-benji-opt="${wrong}"]`);
+  ok(await waitFor(p, async () => ((await st(p)) || {}).phase === 'reveal'), 'mindenki válaszolt → felfedés');
+  s = await st(p);
+  ok((s.scores || {}).p1 === 1 && !(s.scores || {}).p2, 'Kecsi +1 pont, Vivi semmi', JSON.stringify(s.scores));
+  let live = await p.evaluate(() => window.__live);
+  ok(JSON.stringify(live) === '[{"p2":3}]', 'Vivi rossz válasza: 1 korty × 3 (nehéz) élőben könyvelve', JSON.stringify(live));
+  await p.waitForTimeout(LAG + 200);
+  ok(await p.evaluate(() => document.querySelector('#__v [data-benji-myres]')?.getAttribute('data-benji-myres')) === 'bad', 'Vivi telefonja: „Nem talált"');
+  ok(/Igyál 3 kortyot/.test(await txt(p, '#__v')), 'Vivi telefonja kiírja a kortyot (3)');
+  ok(await p.evaluate(() => document.querySelector('#__k [data-benji-myres]')?.getAttribute('data-benji-myres')) === 'ok', 'Kecsi telefonja: „Eltaláltad!"');
+  const hostRight = await p.evaluate(a => document.querySelector(`#__host [data-benji-opt="${a}"]`)?.getAttribute('data-benji-optstate'), q.a);
+  ok(hostRight === 'right', 'felfedéskor a host kiemeli a jó választ');
+
+  // 2. kérdés: Vivi segítséget kér (ingyenes) és rosszat mond; Kecsi jót
+  await click(p, '[data-benji-next]');
+  await p.waitForTimeout(LAG + 300);
+  s = await st(p); q = s.qs[1];
+  ok(/ingyenes/.test(await txt(p, '#__v [data-benji-help]')), 'az első segítség „ingyenes"');
+  await click(p, '#__v [data-benji-help]');
+  await p.waitForTimeout(80);
+  const gone = await p.evaluate(() => [...document.querySelectorAll('#__v [data-benji-optstate="gone"]')].map(x => +x.getAttribute('data-benji-opt')));
+  ok(gone.length === 2 && !gone.includes(q.a), 'a segítség két rossz választ vesz el', JSON.stringify(gone));
+  wrong = [0,1,2,3].find(i => i !== q.a && !gone.includes(i));
+  await click(p, `#__v [data-benji-opt="${wrong}"]`);
+  await click(p, `#__k [data-benji-opt="${q.a}"]`);
+  await waitFor(p, async () => ((await st(p)) || {}).phase === 'reveal');
+  live = await p.evaluate(() => window.__live);
+  ok(JSON.stringify(live[1]) === '{"p2":3}', 'ingyenes segítség + rossz válasz = csak a rossz válasz kortya', JSON.stringify(live[1]));
+
+  // 3. kérdés: Vivi megint segítséget kér (most 1 korty), és most jót mond
+  await click(p, '[data-benji-next]');
+  await p.waitForTimeout(LAG + 300);
+  s = await st(p); q = s.qs[2];
+  ok(/1 korty/.test(await txt(p, '#__v [data-benji-help]')), 'a második segítség „1 korty"');
+  await click(p, '#__v [data-benji-help]');
+  await p.waitForTimeout(80);
+  await click(p, `#__v [data-benji-opt="${q.a}"]`);
+  await click(p, `#__k [data-benji-opt="${q.a}"]`);
+  await waitFor(p, async () => ((await st(p)) || {}).phase === 'reveal');
+  live = await p.evaluate(() => window.__live);
+  ok(JSON.stringify(live[2]) === '{"p2":3}', 'második segítség jó válasszal: 1 korty × 3', JSON.stringify(live[2]));
+
+  // 4. kérdés: senki nem válaszol → lejár az idő
+  await click(p, '[data-benji-next]');
+  ok(await waitFor(p, async () => ((await st(p)) || {}).phase === 'reveal', 9000), 'senki nem válaszol → lejár az idő, jön a felfedés');
+  live = await p.evaluate(() => window.__live);
+  ok(JSON.stringify(live[3]) === '{"p1":3,"p2":3}', 'a kifutás mindkettőnek korty', JSON.stringify(live[3]));
+  await p.waitForTimeout(LAG + 200);
+  ok(/Kifutottál/.test(await txt(p, '#__k')), 'a telefon: „Kifutottál az időből"');
+
+  // vége
+  ok(/Végeredmény/.test(await txt(p, '[data-benji-next]')), 'az utolsó kérdés után „Végeredmény"');
+  await click(p, '[data-benji-next]');
+  await p.waitForTimeout(LAG + 700);
+  s = await st(p);
+  ok(s.phase === 'end', 'vége állapot');
+  const res = await p.evaluate(() => window.__res && { w: (window.__res.winners || []).map(x => x.id), n: window.__res.winNote });
+  const adv = await p.evaluate(() => window.__adv);
+  ok(res && JSON.stringify(res.w) === '["p1"]' && /3\/4 helyes/.test(res.n), 'a banner: Kecsi nyert, 3/4 helyes', JSON.stringify(res));
+  ok(adv && JSON.stringify(adv.pm) === '{"p1":1}' && JSON.stringify(adv.dm) === '{}', 'onAdvance: Kecsi partipont, kortyot NEM könyvel még egyszer', JSON.stringify(adv));
+  ok(/Végeredmény/.test(await txt(p, '#__k')) && !!(await p.evaluate(() => document.querySelector('#__v [data-benji-board]'))), 'a telefonokon is a végeredmény');
+  ok(JSON.stringify(s.drinks) === '{"p2":12,"p1":3}', 'a játék saját korty-táblája', JSON.stringify(s.drinks));
+
+  // ── 4. OFFLINE ──
+  console.log('\n===== 4. OFFLINE =====');
+  await p.evaluate(({ pl }) => {
+    ['__host','__k','__v'].forEach(id => document.getElementById(id)?.remove());
+    window.__live = []; window.__res = null;
+    const d = document.createElement('div'); d.id = '__off'; d.style.cssText = 'position:absolute;left:0;top:0;width:402px;height:900px;overflow:auto;z-index:9;background:#fff'; document.body.appendChild(d);
+    ReactDOM.createRoot(d).render(React.createElement(BenjiGame, { gameIdx: 0, players: pl.slice(0, 2), drinkMult: 1,
+      gameMeta: { benjiConfig: { count: 2, types: ['cap'] } },
+      onResult: r => { window.__res = r; }, onAdvance: () => {}, onLiveDrinkUpdate: m => window.__live.push(m) }));
+  }, { pl: PL });
+  await p.waitForTimeout(500);
+  ok(/Sere jön/.test(await txt(p, '#__off')), 'offline: az első kérdés Seréé');
+  const offQ = await p.evaluate(() => { const b = [...document.querySelectorAll('#__off [data-benji-opt]')]; return b.length; });
+  ok(offQ === 4, 'offline: 4 kattintható válasz a host telefonján');
+  await click(p, '#__off [data-benji-help]');
+  await p.waitForTimeout(100);
+  const offGone = await p.evaluate(() => document.querySelectorAll('#__off [data-benji-optstate="gone"]').length);
+  ok(offGone === 2, 'offline: a segítség is működik');
+  const firstOk = await p.evaluate(() => [...document.querySelectorAll('#__off [data-benji-opt]')].find(x => !x.disabled));
+  await p.evaluate(() => { [...document.querySelectorAll('#__off [data-benji-opt]')].find(x => !x.disabled).click(); });
+  ok(await waitFor(p, async () => !!(await p.evaluate(() => document.querySelector('#__off [data-benji-next]')))), 'offline: válasz után felfedés');
+  await click(p, '#__off [data-benji-next]');
+  await p.waitForTimeout(300);
+  ok(/Kecsi jön/.test(await txt(p, '#__off')), 'offline: a második kérdés Kecsié (körbejár)');
+
+  // ── 5. BEÁLLÍTÓ LAP ──
+  console.log('\n===== 5. BEALLITASOK =====');
+  await p.evaluate(() => {
+    document.getElementById('__off')?.remove();
+    window.__cfg = { regions: ['eu'] };
+    const d = document.createElement('div'); d.id = '__cfgwrap'; document.body.appendChild(d);
+    function W() { const [c, setC] = React.useState(window.__cfg); window.__cfg = c; return React.createElement(BenjiConfigSheet, { config: c, setConfig: setC, onClose: () => {} }); }
+    ReactDOM.createRoot(d).render(React.createElement(W));
+  });
+  await p.waitForTimeout(400);
+  await click(p, '[data-benji-cfg="regions:eu"]');
+  await p.waitForTimeout(100);
+  ok(JSON.stringify(await p.evaluate(() => window.__cfg.regions)) === '["eu"]', 'az utolsó régiót nem lehet kikapcsolni');
+  await click(p, '[data-benji-cfg="regions:af"]');
+  await p.waitForTimeout(100);
+  ok(JSON.stringify(await p.evaluate(() => window.__cfg.regions)) === '["eu","af"]', 'régió hozzáadható');
+  const bodyTxt = await p.evaluate(() => document.body.innerText);
+  ok(/Idő kérdésenként/.test(bodyTxt) && /Segítség/.test(bodyTxt), 'a lapon van idő- és segítség-beállítás');
+  const timeBtn = await p.evaluate(() => { const x = [...document.querySelectorAll('button')].find(y => y.textContent.trim() === '30 mp'); if (!x) return false; x.click(); return true; });
+  await p.waitForTimeout(100);
+  ok(timeBtn && (await p.evaluate(() => window.__cfg.secs)) === 30, 'az idő állítható (30 mp)');
+  const helpOff = await p.evaluate(() => { const x = [...document.querySelectorAll('button')].find(y => y.textContent.trim() === 'Ki'); if (!x) return false; x.click(); return true; });
+  await p.waitForTimeout(100);
+  ok(helpOff && (await p.evaluate(() => window.__cfg.help)) === false, 'a segítség kikapcsolható');
+
+  ok(errs.length === 0, 'nincs JS hiba', errs.slice(0, 3).join(' | '));
+  await b.close();
+  console.log(fail ? `\n${fail} HIBA` : '\nMINDEN OK');
+  process.exit(fail ? 1 : 0);
+})();

@@ -31,8 +31,8 @@ let fail = 0;
 const ok = (c, l, e) => { console.log((c ? '  OK   ' : '  HIBA ') + l + (e !== undefined ? '  → ' + e : '')); if (!c) fail++; };
 
 // A DNR exkluziv kor — UGYANAZ a szabaly, amit a gameorder_test oriz.
-// v10.376 óta a Beer Pong 2.0 is DNR (hat játék)
-const DNR_NAMES = ['Beer Pong 2.0', 'Beer Pong Torna', 'Blackjack', 'Busz', 'Ország-Város', 'Power Hour'];
+// v10.376 óta a Beer Pong 2.0 is DNR (hat játék), v10.498 óta a Benji kedvence is (hét)
+const DNR_NAMES = ['Beer Pong 2.0', 'Beer Pong Torna', 'Benji kedvence', 'Blackjack', 'Busz', 'Ország-Város', 'Power Hour'];
 
 const open = async (b, W) => {
   const p = await b.newPage({ viewport: { width: W, height: 1400 } });

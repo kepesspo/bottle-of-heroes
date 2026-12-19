@@ -4877,3 +4877,41 @@ kimenet — mind kikerült). Most:
 Teszt: `tests/ovfj_tool_test.js` (a `window.open`-t rögzítő stubbal; a külső kérések naplózva — Wikipédia
 nem megy ki).
 
+
+## Új játék: „Benji kedvence" — földrajz-kvíz a saját telefonon (v10.498)
+Önálló, szobás játék, mint a Blackjack (`id:'benji'`, `category:'Egyéni'`, `dnr:true`,
+`observer:true`, `stake:null`). A host nagy képernyője mutatja a QR-t, a kérdést, az órát
+(`BohTimer bar`), a számlálót („KÉRDÉS 3 / 10") és hogy KI válaszolt már (`BenjiAnsweredRow`) —
+azt, hogy MIT, nem. Mindenki a saját telefonján válaszol ugyanarra a kérdésre (4 gomb). A
+felfedés a lejáratkor vagy ha mindenki válaszolt jön; a host lép tovább („Következő kérdés").
+- **Kérdéstípusok:** Főváros · Zászló (`assets/flags/<iso>.svg`, flag-icons, MIT — emoji
+  zászló helyett, mert Windowson az emoji zászló két betű) · Népesség (4 sáv) · Térképvázlat.
+- **Pontozás:** jó válasz +1 pont a játék saját tábláján; rossz válasz / kifutás **1 korty**,
+  `onLiveDrinkUpdate`-tel ÉLŐBEN, már szorozva (`× drinkMult` — ⚠️ az élő csatorna NEM szoroz).
+  A végén a győztes(ek) partipontot kapnak: `onResult` → `onAdvance({}, pm)` — a kortyot itt
+  NEM könyveljük újra.
+- **Segítség** (két rossz választ vesz el, `benjiHelpRemoved` — determinisztikus kérdés +
+  játékos szerint): az ELSŐ ingyenes, utána mindegyik 1 korty (`helps` számláló a szobában).
+- **Beállítások** (`BenjiConfigSheet` → `gameMeta.benjiConfig`, `benjiCfgOf`): régiók,
+  kérdéstípusok (legalább egy marad), ismertség ★–★★★★ (ez NEM a parti nehézsége), kérdések
+  száma, **idő kérdésenként**, **segítség be/ki**.
+- **Szoba:** `benjiState = { gameIdx, phase:'lobby'|'q'|'reveal'|'end', qi, qs, secs, help, qAt,
+  joined, scores, drinks, helps, res }` — CSAK a host írja (optimista visszhang `tok`-kal);
+  `benjiJoined` (arrayUnion); `benjiAns.<pid> = { qi, a, h, tok }` — a telefon csak a sajátját.
+  A kérdéssor egyszer készül (`benjiBuildQuestions`) és lemegy; a telefon órája a kérdés
+  MEGÉRKEZÉSÉTŐL számol (a host órája más eszközön jár). A host is játszhat (HostPickScreen →
+  a fejléc váltójával a telefonos nézetbe lép). Offline: egy telefon, a kérdés körbejár.
+- **Adat:** `benji_countries.txt` (iso|név|főváros|lakosság millióban|régió|ismertség), a
+  patch ágyazza be (`BENJI_RAW`). A lakosság KÖZELÍTŐ, ezért a sáv-határ ±15%-án belüli
+  ország nem kap népesség-kérdést (`benjiPopNear`); a „-" főváros (Palesztina) és a névből
+  kitalálható főváros (Mexikóváros) nem kérdés; a majdnem egyforma zászlók
+  (`BENJI_LOOKALIKE`: Románia–Csád…) nem kerülnek egy kérdésbe.
+- **Körvonalak:** `assets/benji_shapes_v1.json` (164 ország, 100×100-as SVG path, lustán
+  töltve — `benjiLoadShapes`, a játék indulásakor előre). Generátor: `make_benji_shapes.js`
+  (Natural Earth). ⚠️ A `BENJI_SHAPE_IDS` lista PONTOSAN az asset kulcsai (a patch számolja,
+  a teszt őrzi); a pöttynyi szigetállamok kimaradnak. Tartalomcserénél új fájlnév (`_v2`).
+- Ikon + banner: `python3 make_benji_icon.py`.
+Teszt: `node tests/benji_test.js` (adat, generátor 900 kérdésen, host + két telefon 250 ms-os
+késéssel végig, offline, beállítások). Igazítva: `stake_test` VART_NULL, `gameorder_test` és
+`dnr_button_test` DNR-köre (hét játék).
+A `roomcreate_fn_test` a játéklistán előbb kikapcsolja a DNR-módot (v10.348 óta tartósan piros volt — a Lóverseny csak a teljes listán van).
