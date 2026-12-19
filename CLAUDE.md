@@ -4986,3 +4986,25 @@ ugyanabban a sorrendben, mint a `benji_countries.txt` — a patch ellenőrzi). Z
   és újrafuttatni a patch beágyazását.
 Teszt: `benji_test.js` 2. blokk (3600 pénznem-kérdés három szinten: 4 különböző család, helyes
 megfejtés, nincs árulkodó; a forint-példa; a megfejtés-kártya szövege).
+
+## Benji kedvence: emelkedő segítség-ár + csúszkás népesség (v10.503)
+- **A segítség ára:** az első ingyenes, a második 1 korty, a harmadik 2, … — `benjiHelpCost(eddigi)`
+  = az addig felhasznált segítségek száma; a gomb felirata (`benjiHelpLabel`) ugyanebből jön, a
+  könyvelés (`reveal`) is. A `helps` számláló a szobában (játékosonként, az egész játékra).
+- **Népesség-kérdés: Sávok vagy Csúszka** (`benjiConfig.popMode` = `bands` alap / `slider`, a
+  beállító lapon csak akkor látszik, ha a népesség be van kapcsolva). Csúszkás módban:
+  - a kérdés `{ t:'pop', o:[], a:-1, sl:1 }`; minden ország jöhet (a sáv-határ közelsége itt nem számít);
+  - a telefonon `BenjiPopSlider`: **logaritmikus** skála 10 ezertől 1,5 milliárdig, két értékes jegyre
+    kerekítve (`benjiSlToVal` / `benjiValToSl`), „Tipp beküldése" gomb; a tipp a `benjiAns.<pid>.a`
+    mezőben SZÁM (millióban). Amíg nem válaszolt mindenki, módosítható (mint a gomboknál);
+  - **csak a legközelebbi nyer** (abszolút eltérés; pontos döntetlennél mindegyik) +1 ponttal, a
+    többiek 1 kortyot isznak (× nehézség), mint egy rossz válasznál; segítség nincs;
+  - felfedéskor `BenjiSliderBoard`: mindenki tippje eltérés szerint sorban, a nyertes 🎯-val —
+    a host ÉS a telefon is (a `benjiState.res`-ből);
+  - **offline** (egy telefon, egyszerre egy válaszoló) nincs kihez mérni: ott a ±25%-on belüli tipp
+    számít találatnak (`BENJI_SL_SOLO_TOL`).
+⚠️ Tesztben: a `HostPickScreen` PORTÁLBA renderel — a „nem játszik" gombot a teljes dokumentumban
+kell keresni, nem a host konténerében. A levett (DOM-ból kivett) React-gyökerek időzítői tovább
+futnak: egy későbbi blokk saját `onLiveDrinkUpdate`-tömböt kapjon.
+Teszt: `benji_test.js` 4b. blokk (ár-tábla, generátor, szobás csúszkás kör két telefonnal, offline
+csúszka) és 5. blokk (a „Népesség-kérdés" sor).

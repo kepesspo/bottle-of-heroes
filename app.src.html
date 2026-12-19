@@ -35325,7 +35325,7 @@ window.bohFloat = function (el, text, color) {
 
 
 // ─── Theme (Polished · Mint) ───────────────────────────────────
-const APP_VERSION = 'v10.502';
+const APP_VERSION = 'v10.503';
 
 // ── Service Worker: cache az azonnali indításhoz (csak http/https alatt) ──
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
@@ -36202,7 +36202,7 @@ const utvesztoEffect = t => [t.korty ? `+${t.korty} korty` : null, `+${t.delay} 
 
 const GAMES = [
   { id:'blackjack', observer:true, stake:null, roundTime:'slow',  name:'Blackjack',             difficulty:'közepes', category:'Csapat', emoji:'🂡', symbol:IMGS['blackjack_icon.png'], img:IMGS['blackjack_icon.png'], banner:IMGS['blackjack_banner.png'], dnr:true, color:'#1a6b3c', desc:'Csatlakozz a telefonoddal, tegyél tétet kortyokban, és játssz az osztó (a host) ellen! Hit, Stand vagy Double Down — aki veszít, megissza a tétjét, aki nyer, kiosztja. Blackjack másfélszeresét ér!' },
-  { id:'benji', observer:true, stake:null, roundTime:'slow',  name:'Benji kedvence',        difficulty:'közepes', category:'Egyéni', emoji:'🌍', img:IMGS['benji_icon.png'], banner:IMGS['benji_banner.png'], dnr:true, color:'#3E8ED0', desc:'Földrajz-kvíz a saját telefonodon! Mindenki ugyanarra a kérdésre válaszol: főváros, zászló, népesség vagy térképvázlat. Rossz válasz vagy lejárt idő egy korty, jó válasz egy pont — a végén a legjobb kap partipontot. A Segítség két rossz választ elvesz: az első ingyenes, utána egy korty.' },
+  { id:'benji', observer:true, stake:null, roundTime:'slow',  name:'Benji kedvence',        difficulty:'közepes', category:'Egyéni', emoji:'🌍', img:IMGS['benji_icon.png'], banner:IMGS['benji_banner.png'], dnr:true, color:'#3E8ED0', desc:'Földrajz-kvíz a saját telefonodon! Mindenki ugyanarra a kérdésre válaszol: főváros, zászló, népesség vagy térképvázlat. Rossz válasz vagy lejárt idő egy korty, jó válasz egy pont — a végén a legjobb kap partipontot. A Segítség két rossz választ elvesz: az első ingyenes, a második egy korty, és utána mindegyik eggyel több.' },
   { id:'busz', observer:true, stake:null,      roundTime:'slow',  name:'Busz',                  difficulty:'nehéz',   category:'Csapat', emoji:'🚌', symbol:IMGS['busz_symbol.png'], img:IMGS['busz_icon.png'], banner:IMGS['busz_banner.png'], color:'#F4A04A', desc:'A piramis kártyasor aljától indulva fordítják fel sorban a lapokat. Akinek megegyezik a lapja az aktuális kártyával, kioszthat annyi kortyt amennyit ér a sor. Az utolsó helyen állók buszoznak: kisebb-nagyobb tippeket kell mondani egy 6 lapos sorra — ha rontasz, előről kezded és iszol.' },
   { id:'imposztor', observer:true, stake:[2,3], roundTime:'mid',  name:'Imposztor',               difficulty:'közepes', category:'Csapat', emoji:'🕵️', symbol:IMGS['imposztor_symbol.png'], img:IMGS['imposztor_icon.png'], banner:IMGS['imposztor_banner.png'], color:'#6366F1', desc:'Valaki köztetek az Imposztor! Mindenki kap egy titkos szerepet — csak az Imposztor nem tudja a titkos szót. Adjatok tippeket a szóra, a csoport szavazzon, ki a besúgó!' },
   { id:'memoria', stake:[1,1],   roundTime:'mid',  name:'Memória',               difficulty:'nehéz',   category:'Csapat', emoji:'🧩', symbol:IMGS['memoria_symbol.png'], img:IMGS['memoria_icon.png'], banner:IMGS['memoria_banner.png'], color:'#22D096', desc:'Klasszikus memória emoji lapokkal. Felváltva fordítsatok le lapokat — aki párt talál, pontot szerez és folytathatja. Aki a végén egy párt sem talált, iszik egyet.' },
@@ -65269,6 +65269,7 @@ function benjiCfgOf(meta) {
     types: pick(c.types, BENJI_DEFAULTS.types),
     fame: [1,2,3,4].includes(c.fame) ? c.fame : BENJI_DEFAULTS.fame,
     level: ['easy','mid','hard'].includes(c.level) ? c.level : BENJI_DEFAULTS.level,
+    popMode: c.popMode === 'slider' ? 'slider' : 'bands',
     count: typeof c.count === 'number' && c.count > 0 ? c.count : BENJI_DEFAULTS.count,
     secs: typeof c.secs === 'number' && c.secs > 0 ? c.secs : BENJI_DEFAULTS.secs,
     help: c.help !== false,
@@ -65288,11 +65289,14 @@ function benjiBuildQuestions(cfg, rnd) {
   let guard = 0;
   while (qs.length < cfg.count && guard++ < cfg.count * 30) {
     const t = cfg.types[Math.floor(rnd() * cfg.types.length)];
-    const cands = pool.filter(c => !used.has(c.id) && benjiEligible(c, t));
+    const sl = t === 'pop' && cfg.popMode === 'slider';
+    const cands = pool.filter(c => !used.has(c.id) && (sl || benjiEligible(c, t)));
     if (!cands.length) continue;
     const c = cands[Math.floor(rnd() * cands.length)];
     let o, a;
-    if (t === 'pop') {
+    if (sl) {
+      o = []; a = -1;
+    } else if (t === 'pop') {
       o = ['0','1','2','3']; a = benjiPopBand(c.pop);
     } else {
       // Zavaró válaszok: lehetőleg ugyanabból a régióból, hasonló ismertséggel.
@@ -65332,7 +65336,7 @@ function benjiBuildQuestions(cfg, rnd) {
       a = all.indexOf(c);
     }
     used.add(c.id);
-    qs.push({ t, c: c.id, o, a });
+    qs.push(sl ? { t, c: c.id, o, a, sl: 1 } : { t, c: c.id, o, a });
   }
   return qs;
 }
@@ -65396,6 +65400,50 @@ function BenjiQuestionCard({ q, big }) {
   );
 }
 const BENJI_LETTERS = ['A','B','C','D'];
+// A Segítség ára: az ELSŐ ingyenes, a második 1 korty, a harmadik 2, … (eddigi segítségek száma).
+const benjiHelpCost = (usedBefore) => Math.max(0, usedBefore | 0);
+const benjiHelpLabel = (usedBefore) => benjiHelpCost(usedBefore) ? '(' + benjiHelpCost(usedBefore) + ' korty)' : '(ingyenes)';
+// ── Csúszkás népesség-tipp: logaritmikus skála 10 ezertől 1,5 milliárdig ──
+const BENJI_SL_MIN = 0.01, BENJI_SL_MAX = 1500, BENJI_SL_STEPS = 1000;
+// Egyszemélyes (offline) körben nincs kihez mérni: a ±25%-on belüli tipp számít találatnak.
+const BENJI_SL_SOLO_TOL = 0.25;
+const benjiSlToVal = (x) => { const lo = Math.log10(BENJI_SL_MIN), hi = Math.log10(BENJI_SL_MAX); const v = Math.pow(10, lo + (x / BENJI_SL_STEPS) * (hi - lo));
+  const m = Math.pow(10, Math.floor(Math.log10(v)) - 1); return Math.round(v / m) * m; };   // két értékes jegyre kerekítve
+const benjiValToSl = (v) => { const lo = Math.log10(BENJI_SL_MIN), hi = Math.log10(BENJI_SL_MAX); return Math.round((Math.log10(Math.max(BENJI_SL_MIN, Math.min(BENJI_SL_MAX, v))) - lo) / (hi - lo) * BENJI_SL_STEPS); };
+function BenjiPopSlider({ value, onChange, disabled }) {
+  const x = benjiValToSl(value);
+  return (
+    <div data-benji-slider style={{ width:'100%', padding:'14px 14px 10px', borderRadius:18, background:T.surface, boxShadow:T.shadowPill, boxSizing:'border-box', opacity: disabled ? 0.6 : 1 }}>
+      <div data-benji-slval style={{ textAlign:'center', fontFamily:T.font, fontWeight:900, fontSize:28, color:T.ink, lineHeight:1.1 }}>{benjiFmtPop(value)}</div>
+      <div style={{ textAlign:'center', fontFamily:T.font, fontWeight:700, fontSize:12, color:T.inkMute, marginBottom:8 }}>lakos</div>
+      <input type="range" data-benji-slinput min={0} max={BENJI_SL_STEPS} step={1} value={x} disabled={disabled}
+        onChange={e => onChange(benjiSlToVal(+e.target.value))}
+        style={{ width:'100%', accentColor:T.mint, height:30, cursor: disabled ? 'default' : 'pointer' }} />
+      <div style={{ display:'flex', justifyContent:'space-between', fontFamily:T.font, fontWeight:700, fontSize:11, color:T.inkMute }}>
+        <span>10 ezer</span><span>1 millió</span><span>100 millió</span><span>1,5 milliárd</span>
+      </div>
+    </div>
+  );
+}
+// Felfedés után: mindenki tippje, a megfejtéstől való eltérés szerint sorban.
+function BenjiSliderBoard({ q, st, players }) {
+  const c = BENJI_BY_ID[q.c] || {}; const res = st.res || {};
+  const rows = (st.joined || []).map(id => ({ p: players.find(x => x.id === id), r: res[id] })).filter(x => x.p && x.r && x.r.a !== null && x.r.a !== undefined)
+    .sort((a, b) => Math.abs(a.r.a - c.pop) - Math.abs(b.r.a - c.pop));
+  if (!rows.length) return null;
+  return (
+    <div data-benji-slboard style={{ width:'100%', display:'flex', flexDirection:'column', gap:6 }}>
+      {rows.map(({ p, r }) => (
+        <div key={p.id} data-benji-slrow={p.id} data-benji-slwin={r.ok ? '1' : '0'} style={{ display:'flex', alignItems:'center', gap:10, padding:'8px 12px', borderRadius:14, background: r.ok ? '#DCF3EA' : T.surface, boxShadow:T.shadowPill }}>
+          <span style={{ width:18, textAlign:'center', fontSize:15 }}>{r.ok ? '🎯' : ''}</span>
+          <PlayerAvatar player={p} size={26} />
+          <span style={{ flex:1, minWidth:0, fontFamily:T.font, fontWeight:800, fontSize:14.5, color:T.ink, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{p.name}</span>
+          <span style={{ fontFamily:T.font, fontWeight:900, fontSize:14, color: r.ok ? '#1E7A5A' : T.inkSoft }}>{benjiFmtPop(r.a)}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
 // Lakosság magyar alakban (a forrás millióban tárolja, KÖZELÍTŐ érték).
 function benjiFmtPop(m) {
   const hu = (x, d) => x.toFixed(d).replace(/\.0+$/, '').replace('.', ',');
@@ -65413,7 +65461,8 @@ function BenjiAnswerCard({ q, big }) {
   else if (q.t === 'cur') line = <React.Fragment>{c.name} pénzneme: {strong((BENJI_CUR[c.id] || {}).full)}</React.Fragment>;
   else if (q.t === 'flag') line = <React.Fragment>Ez {strong(c.name)} zászlaja</React.Fragment>;
   else line = <React.Fragment>Ez {strong(c.name)} körvonala</React.Fragment>;
-  const sub = q.t === 'pop' ? 'Sáv: ' + BENJI_POP_BANDS[q.a] + (c.cap ? ' · Főváros: ' + c.cap : '')
+  const sub = q.t === 'pop' && q.sl ? (c.cap ? 'Főváros: ' + c.cap : null)
+    : q.t === 'pop' ? 'Sáv: ' + BENJI_POP_BANDS[q.a] + (c.cap ? ' · Főváros: ' + c.cap : '')
     : q.t === 'cur' ? 'Kód: ' + ((BENJI_CUR[c.id] || {}).code || '') + (c.cap ? ' · Főváros: ' + c.cap : '')
     : q.t !== 'cap' && c.cap ? 'Főváros: ' + c.cap : null;
   return (
@@ -65581,13 +65630,20 @@ function BenjiGame({ players, roomCode, gameIdx, gameMeta, onAdvance, onResult, 
     bookedRef.current = qi;
     const res = {}; const scores = { ...(st.scores || {}) }; const drinks = { ...(st.drinks || {}) }; const helps = { ...(st.helps || {}) };
     const live = {};
+    const cPop = (BENJI_BY_ID[q.c] || {}).pop;
+    const guessOf = id => { const a = ans[id] && ans[id].qi === qi ? ans[id] : null; return a && typeof a.a === 'number' ? a.a : null; };
+    let best = Infinity;
+    if (q.sl) respondents.forEach(id => { const g = guessOf(id); if (g !== null) best = Math.min(best, Math.abs(g - cPop)); });
     respondents.forEach(id => {
       const a = ans[id] && ans[id].qi === qi ? ans[id] : null;
       const pick = a && a.a !== null && a.a !== undefined ? a.a : null;
-      const ok = pick === q.a;
+      const ok = !q.sl ? pick === q.a
+        : pick === null ? false
+        : respondents.length > 1 ? Math.abs(pick - cPop) === best
+        : Math.abs(pick / cPop - 1) <= BENJI_SL_SOLO_TOL;
       const usedHelp = !!(a && a.h && st.help);
-      // Az ELSŐ segítség ingyenes, utána mindegyik 1 korty.
-      const helpCost = usedHelp && (helps[id] || 0) >= 1 ? 1 : 0;
+      // Az ELSŐ segítség ingyenes, a második 1 korty, utána mindig eggyel több.
+      const helpCost = usedHelp ? benjiHelpCost(helps[id] || 0) : 0;
       if (usedHelp) helps[id] = (helps[id] || 0) + 1;
       const d = (ok ? 0 : 1) + helpCost;
       if (ok) scores[id] = (scores[id] || 0) + 1;
@@ -65638,6 +65694,8 @@ function BenjiGame({ players, roomCode, gameIdx, gameMeta, onAdvance, onResult, 
 
   // Offline válasz (a soros játékos a host telefonján).
   const [offHelp, setOffHelp] = React.useState(-1);
+  const [offSl, setOffSl] = React.useState(10);
+  React.useEffect(() => { setOffSl(10); }, [qi]);
   function offAnswer(i) {
     if (!offTurnId || phase !== 'q') return;
     setLocalAns(m => ({ ...m, [offTurnId]: { qi, a: i, h: offHelp === qi } }));
@@ -65730,9 +65788,18 @@ function BenjiGame({ players, roomCode, gameIdx, gameMeta, onAdvance, onResult, 
             onClick={!isOnline && !inReveal && !offA ? () => offAnswer(i) : null} />;
         })}
       </div>
-      {!isOnline && !inReveal && st.help && !offA && offHelp !== qi && (
+      {q.sl && !isOnline && !inReveal && offTurnId && (
+        <React.Fragment>
+          <BenjiPopSlider value={offSl} onChange={setOffSl} disabled={!!offA} />
+          {!offA && <button data-benji-slsend onClick={() => setLocalAns(m => ({ ...m, [offTurnId]: { qi, a: offSl, h: false } }))}
+            style={{ width:'100%', padding:'14px', borderRadius:16, border:'none', background:T.mint, color:'#fff', fontFamily:T.font, fontWeight:900, fontSize:16, cursor:'pointer' }}>Tipp beküldése</button>}
+        </React.Fragment>
+      )}
+      {q.sl && isOnline && !inReveal && <div style={{ fontFamily:T.font, fontWeight:800, fontSize:15, color:T.inkSoft, textAlign:'center' }}>Mindenki a telefonján állítja be a tippjét — a legközelebbi nyer!</div>}
+      {q.sl && inReveal && <BenjiSliderBoard q={q} st={st} players={players} />}
+      {!q.sl && !isOnline && !inReveal && st.help && !offA && offHelp !== qi && (
         <button data-benji-help onClick={() => setOffHelp(qi)} style={{ padding:'10px 18px', borderRadius:14, border:`2px solid ${T.mint}`, background:'transparent', fontFamily:T.font, fontWeight:900, fontSize:14, color:T.mintDeep, cursor:'pointer' }}>
-          💡 Segítség {offHelpsUsed >= 1 ? '(1 korty)' : '(ingyenes)'}
+          💡 Segítség {benjiHelpLabel(offHelpsUsed)}
         </button>
       )}
       {!inReveal && isOnline && <BenjiAnsweredRow players={players} ids={joined} answered={answeredIds} />}
@@ -65744,7 +65811,7 @@ function BenjiGame({ players, roomCode, gameIdx, gameMeta, onAdvance, onResult, 
                 <PlayerAvatar player={p} size={28} />
                 <span style={{ flex:1, fontFamily:T.font, fontWeight:800, fontSize:14.5, color:T.ink }}>{p.name}</span>
                 <span style={{ fontFamily:T.font, fontWeight:800, fontSize:13, color: r.ok ? '#2E9E76' : T.coral }}>
-                  {r.ok ? '+1 pont' : r.a === null ? 'Kifutott' : 'Rossz'}{r.h ? ' · 💡' : ''}{r.d ? ` · ${r.d} 🍺` : ''}
+                  {r.ok ? '+1 pont' : r.a === null ? 'Kifutott' : q.sl ? 'Messzebb' : 'Rossz'}{r.h ? ' · 💡' : ''}{r.d ? ` · ${r.d} 🍺` : ''}
                 </span>
               </div>
             ); })}
@@ -65813,6 +65880,8 @@ function BenjiObserverView({ room, code, observerName, fixedId, onLeave }) {
   const answer = (i) => { if (!canChange || i === picked) return; send(i, helped); };
   const useHelp = () => { if (helped || picked !== null) return; send(null, true); };
   const helpsUsed = st && me ? ((st.helps || {})[me.id] || 0) : 0;
+  const [slv, setSlv] = React.useState(10);
+  React.useEffect(() => { setSlv(typeof picked === 'number' && q && q.sl ? picked : 10); }, [qi]);
   const gone = helped && q && me ? benjiHelpRemoved(q, qi, me.id) : [];
   const res = st && st.res && me ? st.res[me.id] : null;
 
@@ -65883,21 +65952,34 @@ function BenjiObserverView({ room, code, observerName, fixedId, onLeave }) {
             onClick={isIn && !inReveal && canChange && picked !== i && !gone.includes(i) ? () => answer(i) : null} />;
         })}
       </div>
-      {isIn && !inReveal && st.help && picked === null && !helped && left > 0 && (
+      {q.sl && isIn && !inReveal && (
+        <React.Fragment>
+          <BenjiPopSlider value={slv} onChange={setSlv} disabled={!canChange} />
+          {canChange && slv !== picked && (
+            <button data-benji-slsend onClick={() => send(slv, false)}
+              style={{ width:'100%', padding:'14px', borderRadius:16, border:'none', background:T.mint, color:'#fff', fontFamily:T.font, fontWeight:900, fontSize:16, cursor:'pointer' }}>
+              {picked === null ? 'Tipp beküldése' : 'Módosítás beküldése'}
+            </button>
+          )}
+        </React.Fragment>
+      )}
+      {q.sl && inReveal && <BenjiSliderBoard q={q} st={st} players={players} />}
+      {!q.sl && isIn && !inReveal && st.help && picked === null && !helped && left > 0 && (
         <button data-benji-help onClick={useHelp} style={{ padding:'10px 18px', borderRadius:14, border:`2px solid ${T.mint}`, background:'transparent', fontFamily:T.font, fontWeight:900, fontSize:14, color:T.mintDeep, cursor:'pointer' }}>
-          💡 Segítség {helpsUsed >= 1 ? '(1 korty)' : '(ingyenes)'}
+          💡 Segítség {benjiHelpLabel(helpsUsed)}
         </button>
       )}
       {!inReveal && picked !== null && (
         <div data-benji-sent={canChange ? 'open' : 'locked'} style={{ textAlign:'center', fontFamily:T.font, fontWeight:800, fontSize:14, color:T.inkSoft }}>
-          {canChange ? 'Beküldve — várjuk a többieket…' : 'Mindenki válaszolt — jön a megoldás…'}
-          {canChange && <div style={{ fontWeight:600, fontSize:12.5, color:T.inkMute, marginTop:3 }}>Amíg nem válaszolt mindenki, másikra is nyomhatsz.</div>}
+          {canChange ? (q.sl ? 'Beküldve: ' + benjiFmtPop(picked) + ' — várjuk a többieket…' : 'Beküldve — várjuk a többieket…') : 'Mindenki válaszolt — jön a megoldás…'}
+          {canChange && <div style={{ fontWeight:600, fontSize:12.5, color:T.inkMute, marginTop:3 }}>{q.sl ? 'Amíg nem válaszolt mindenki, a csúszkán módosíthatod.' : 'Amíg nem válaszolt mindenki, másikra is nyomhatsz.'}</div>}
         </div>
       )}
       {!inReveal && picked === null && left <= 0 && isIn && <div style={{ fontFamily:T.font, fontWeight:800, fontSize:14, color:T.coral }}>Lejárt az idő!</div>}
       {inReveal && res && (
         <div data-benji-myres={res.ok ? 'ok' : 'bad'} style={{ width:'100%', padding:'12px 14px', borderRadius:16, background: res.ok ? '#DCF3EA' : T.coralSoft, textAlign:'center', fontFamily:T.font, fontWeight:900, fontSize:17, color: res.ok ? '#2E9E76' : T.coral, boxSizing:'border-box' }}>
-          {res.ok ? 'Eltaláltad! +1 pont' : res.a === null ? 'Kifutottál az időből' : 'Nem talált'}
+          {q.sl ? (res.ok ? 'Te voltál a legközelebb! +1 pont' : res.a === null ? 'Kifutottál az időből' : 'Más volt közelebb')
+            : res.ok ? 'Eltaláltad! +1 pont' : res.a === null ? 'Kifutottál az időből' : 'Nem talált'}
           {res.d ? <div style={{ fontSize:14, fontWeight:800, marginTop:4 }}>Igyál {res.d} kortyot{res.hc ? ' (a segítséggel együtt)' : ''} 🍺</div> : null}
         </div>
       )}
@@ -65942,13 +66024,15 @@ function BenjiConfigSheet({ config, setConfig, onClose }) {
       {chips('types', BENJI_TYPES)}
       <CfgRow label="Nehezítés" hint={(BENJI_LEVELS.find(f => f.v === cfg.level) || {}).h + (cfg.types.includes('pop') ? ' (a népesség-sávokra nem hat)' : '')}
         options={BENJI_LEVELS.map(f => ({ v:f.v, l:f.l }))} value={cfg.level} onPick={v => setConfig(c => ({ ...c, level: v }))} />
+      {cfg.types.includes('pop') && <CfgRow label="Népesség-kérdés" hint={cfg.popMode === 'slider' ? 'Mindenki csúszkán tippel — csak a legközelebbi kap pontot, a többiek isznak' : 'Négy sávból kell választani — aki eltalálja, pontot kap'}
+        options={[{ v:'bands', l:'Sávok' }, { v:'slider', l:'Csúszka' }]} value={cfg.popMode} onPick={v => setConfig(c => ({ ...c, popMode: v }))} />}
       <CfgRow label="Ismertség" hint={(BENJI_FAME.find(f => f.v === cfg.fame) || {}).h}
         options={BENJI_FAME.map(f => ({ v:f.v, l:f.l }))} value={cfg.fame} onPick={v => setConfig(c => ({ ...c, fame: v }))} />
       <CfgRow label="Kérdések száma" hint="Ennyi kérdés után jön a végeredmény"
         options={[10,15,25,50].map(n => ({ v:n, l:String(n) }))} value={cfg.count} onPick={v => setConfig(c => ({ ...c, count: v }))} />
       <CfgRow label="Idő kérdésenként" hint="Ennyi másodperc van válaszolni"
         options={[10,15,20,30].map(n => ({ v:n, l:n + ' mp' }))} value={cfg.secs} onPick={v => setConfig(c => ({ ...c, secs: v }))} />
-      <CfgRow label="Segítség" hint={cfg.help ? 'Két rossz választ elvesz — az első ingyenes, utána egy korty' : 'Nincs segítség'}
+      <CfgRow label="Segítség" hint={cfg.help ? 'Két rossz választ elvesz — az első ingyenes, a második 1 korty, utána mindig eggyel több' : 'Nincs segítség'}
         options={[{ v:true, l:'Be' }, { v:false, l:'Ki' }]} value={cfg.help} onPick={v => setConfig(c => ({ ...c, help: v }))} />
     </CfgSheet>
   );

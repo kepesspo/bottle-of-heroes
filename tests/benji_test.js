@@ -344,9 +344,98 @@ const waitFor = async (p, fn, ms = 4000) => { const t0 = Date.now(); while (Date
   await p.waitForTimeout(300);
   ok(/Kecsi jön/.test(await txt(p, '#__off')), 'offline: a második kérdés Kecsié (körbejár)');
 
+  // ── 4b. v10.503: SEGÍTSÉG ÁRA + CSÚSZKÁS NÉPESSÉG ──
+  console.log('\n===== 4b. SEGITSEG ARA + CSUSZKA =====');
+  const hc = await p.evaluate(() => ({ c: [0,1,2,3,4].map(benjiHelpCost).join(','), l: [0,1,2].map(benjiHelpLabel).join(' / ') }));
+  ok(hc.c === '0,1,2,3,4' && hc.l === '(ingyenes) / (1 korty) / (2 korty)', 'segítség: az első ingyenes, a második 1 korty, utána mindig eggyel több', JSON.stringify(hc));
+  const slGen = await p.evaluate(() => {
+    const qs = benjiBuildQuestions(benjiCfgOf({ benjiConfig: { fame: 4, count: 120, types: ['pop'], popMode: 'slider' } }));
+    const bands = benjiBuildQuestions(benjiCfgOf({ benjiConfig: { fame: 4, count: 120, types: ['pop'] } }));
+    return { n: qs.length, allSl: qs.every(q => q.sl === 1 && q.o.length === 0), near: qs.some(q => benjiPopNear(BENJI_BY_ID[q.c].pop)),
+             bandsOk: bands.every(q => !q.sl && q.o.length === 4), def: benjiCfgOf({}).popMode,
+             round: [benjiSlToVal(0), benjiSlToVal(1000), benjiSlToVal(benjiValToSl(9.1))] };
+  });
+  ok(slGen.allSl && slGen.n > 100 && slGen.near, 'csúszkás módban minden népesség-kérdés csúszkás, és a sáv-határ közeli ország is jöhet', JSON.stringify(slGen));
+  ok(slGen.bandsOk && slGen.def === 'bands', 'alapból a sávos mód marad (kontroll)');
+  ok(slGen.round[0] === 0.01 && slGen.round[1] === 1500 && Math.abs(slGen.round[2] - 9.1) < 0.2, 'a csúszka 10 ezertől 1,5 milliárdig megy, két értékes jegyre kerekít', JSON.stringify(slGen.round));
+
+  // Szobás kör: két telefon, a legközelebbi tipp nyer
+  const CODE2 = '880033';
+  await p.evaluate(({ pl, code, lag }) => {
+    document.getElementById('__off')?.remove();
+    window.__fbStore['rooms'][code] = { code, players: pl, gameIdx: 0, selectedGames: ['benji'] };
+    window.__res = null; window.__adv = null; window.__live = [];
+    const mk = (id, top) => { const d = document.createElement('div'); d.id = id; d.style.cssText = `position:absolute;left:0;top:${top}px;width:402px;height:700px;overflow:auto;z-index:9;background:#fff`; document.body.appendChild(d); return d; };
+    ReactDOM.createRoot(mk('__h2', 0)).render(React.createElement(BenjiGame, { gameIdx: 0, players: pl, roomCode: code, drinkMult: 2,
+      gameMeta: { benjiConfig: { count: 1, secs: 20, types: ['pop'], popMode: 'slider', fame: 2 } },
+      onResult: r => { window.__res = r; }, onAdvance: (dm, pm) => { window.__adv = { dm, pm }; }, onLiveDrinkUpdate: m => { window.__live.push(m); } }));
+    const phone = (id, top) => {
+      function W() {
+        const [room, setRoom] = React.useState(() => window.__fbStore['rooms'][code]);
+        React.useEffect(() => firebase.firestore().collection('rooms').doc(code).onSnapshot(s => { const d = s.data() || null; setTimeout(() => setRoom(d), lag); }), []);
+        return room ? React.createElement(BenjiObserverView, { code, room, observerName: null }) : null;
+      }
+      ReactDOM.createRoot(mk(id, top)).render(React.createElement(W));
+    };
+    phone('__k2', 700); phone('__v2', 1400);
+  }, { pl: PL, code: CODE2, lag: LAG });
+  await p.waitForTimeout(800);
+  const st2 = () => p.evaluate(c => (window.__fbStore['rooms'][c] || {}).benjiState || null, CODE2);
+  await p.evaluate(() => { const x = [...document.querySelectorAll('button')].find(y => /nem játszik/.test(y.textContent)); x && x.click(); });
+  await p.waitForTimeout(400);
+  await click(p, '#__k2 [data-benji-pick="p1"]'); await click(p, '#__v2 [data-benji-pick="p2"]');
+  await p.waitForTimeout(LAG + 500);
+  await click(p, '#__h2 [data-benji-start]');
+  await p.waitForTimeout(LAG + 500);
+  let s2 = await st2();
+  const actual = await p.evaluate(c => BENJI_BY_ID[c].pop, s2.qs[0].c);
+  ok(s2.qs[0].sl === 1, 'a kérdés csúszkás', JSON.stringify(s2.qs[0]));
+  ok(await p.evaluate(() => !!document.querySelector('#__k2 [data-benji-slider]') && !document.querySelector('#__k2 [data-benji-help]') && !document.querySelector('#__k2 [data-benji-opt]')),
+     'a telefonon csúszka van, válasz-gomb és segítség nincs');
+  const slide = (sel, x) => p.evaluate(({ sel, x }) => { const el = document.querySelector(sel + ' [data-benji-slinput]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(el, String(x)); el.dispatchEvent(new Event('input', { bubbles: true })); }, { sel, x });
+  const xNear = await p.evaluate(v => benjiValToSl(v), actual);
+  await slide('#__k2', xNear);
+  await p.waitForTimeout(80);
+  const shown = await txt(p, '#__k2 [data-benji-slval]');
+  ok(shown.length > 0, 'a csúszka mellett látszik a beállított szám', shown);
+  await click(p, '#__k2 [data-benji-slsend]');
+  await p.waitForTimeout(LAG + 200);
+  ok(/Beküldve: /.test(await txt(p, '#__k2')) && (await st2()).phase === 'q', 'Kecsi beküldte, a kör még fut');
+  await slide('#__v2', actual > 300 ? 0 : 1000);   // Vivi messze tippel
+  await p.waitForTimeout(80);
+  await click(p, '#__v2 [data-benji-slsend]');
+  ok(await waitFor(p, async () => ((await st2()) || {}).phase === 'reveal'), 'mindketten tippeltek → felfedés');
+  s2 = await st2();
+  const live2 = await p.evaluate(() => window.__live);
+  ok((s2.scores || {}).p1 === 1 && !(s2.scores || {}).p2, 'csak a legközelebbi (Kecsi) kap pontot', JSON.stringify(s2.scores));
+  ok(JSON.stringify(live2) === '[{"p2":2}]', 'a többiek isznak: Vivi 1 korty × 2', JSON.stringify(live2));
+  await p.waitForTimeout(LAG + 200);
+  ok(/Te voltál a legközelebb/.test(await txt(p, '#__k2')) && /Más volt közelebb/.test(await txt(p, '#__v2')), 'a telefonok kiírják, ki volt a legközelebb');
+  const board = await p.evaluate(() => [...document.querySelectorAll('#__v2 [data-benji-slrow]')].map(x => x.getAttribute('data-benji-slrow') + ':' + x.getAttribute('data-benji-slwin')).join(','));
+  ok(board === 'p1:1,p2:0', 'a tippek sorrendje az eltérés szerint, a nyertes jelölve (Vivi telefonján is)', board);
+  ok(await p.evaluate(() => !!document.querySelector('#__h2 [data-benji-slboard]')), 'a host is mutatja a tippek sorrendjét');
+  ok(/kb\./.test(await txt(p, '#__h2 [data-benji-answer]')), 'a megfejtés-kártya a pontos (kb.) lakosságot írja');
+
+  // Offline csúszka: egyedül ±25%-on belül számít találatnak
+  await p.evaluate(({ pl }) => {
+    ['__h2','__k2','__v2'].forEach(id => document.getElementById(id)?.remove());
+    window.__live2 = [];   // külön tömb: a korábbi, levett példányok időzítői még futhatnak
+    const d = document.createElement('div'); d.id = '__off2'; d.style.cssText = 'position:absolute;left:0;top:0;width:402px;height:900px;overflow:auto;z-index:9;background:#fff'; document.body.appendChild(d);
+    ReactDOM.createRoot(d).render(React.createElement(BenjiGame, { gameIdx: 3, players: pl.slice(0, 2), drinkMult: 1,
+      gameMeta: { benjiConfig: { count: 2, types: ['pop'], popMode: 'slider' } }, onResult: () => {}, onAdvance: () => {}, onLiveDrinkUpdate: m => window.__live2.push(m) }));
+  }, { pl: PL });
+  await p.waitForTimeout(400);
+  const offC = await p.evaluate(() => { const t = document.querySelector('#__off2 [data-benji-qcard]'); return t ? t.textContent : ''; });
+  const offPop = await p.evaluate(txt => { const c = BENJI_COUNTRIES.find(c => txt.includes(c.name)); return c ? c.pop : null; }, offC);
+  await slide('#__off2', await p.evaluate(v => benjiValToSl(v), offPop));
+  await click(p, '#__off2 [data-benji-slsend]');
+  ok(await waitFor(p, async () => !!(await p.evaluate(() => document.querySelector('#__off2 [data-benji-next]')))), 'offline csúszka: beküldés után felfedés');
+  ok(await p.evaluate(() => /\+1 pont/.test(document.querySelector('#__off2 [data-benji-reveal]')?.textContent || '')) && (await p.evaluate(() => window.__live2.length)) === 0, 'offline: a ±25%-on belüli tipp pontot ér, nincs korty');
+
   // ── 5. BEÁLLÍTÓ LAP ──
   console.log('\n===== 5. BEALLITASOK =====');
   await p.evaluate(() => {
+    document.getElementById('__off2')?.remove();
     document.getElementById('__off')?.remove();
     window.__cfg = { regions: ['eu'] };
     const d = document.createElement('div'); d.id = '__cfgwrap'; document.body.appendChild(d);
@@ -369,6 +458,11 @@ const waitFor = async (p, fn, ms = 4000) => { const t0 = Date.now(); while (Date
   await p.waitForTimeout(100);
   ok(helpOff && (await p.evaluate(() => window.__cfg.help)) === false, 'a segítség kikapcsolható');
   ok(/Nehezítés/.test(bodyTxt), 'a lapon van Nehezítés-sor');
+  ok(/Népesség-kérdés/.test(bodyTxt) && /1 korty, utána mindig eggyel több|ingyenes/.test(bodyTxt), 'a lapon van Népesség-kérdés sor');
+  const slBtn = await p.evaluate(() => { const x = [...document.querySelectorAll('button')].find(y => y.textContent.trim() === 'Csúszka'); if (!x) return false; x.click(); return true; });
+  await p.waitForTimeout(100);
+  ok(slBtn && (await p.evaluate(() => window.__cfg.popMode)) === 'slider', 'a népesség-mód állítható (Csúszka)');
+  ok(/legközelebbi kap pontot/.test(await p.evaluate(() => document.body.innerText)), 'a sor kiírja a csúszkás szabályt');
   const hardBtn = await p.evaluate(() => { const x = [...document.querySelectorAll('button')].find(y => y.textContent.trim() === 'Nehéz'); if (!x) return false; x.click(); return true; });
   await p.waitForTimeout(100);
   ok(hardBtn && (await p.evaluate(() => window.__cfg.level)) === 'hard', 'a nehezítés állítható (Nehéz)');
