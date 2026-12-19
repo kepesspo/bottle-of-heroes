@@ -149,15 +149,30 @@ const waitFor = async (p, fn, ms = 4000) => { const t0 = Date.now(); while (Date
 
   // 1. kérdés: Kecsi jó, Vivi rossz
   let q = s.qs[0]; let wrong = [0,1,2,3].find(i => i !== q.a);
-  await click(p, `#__k [data-benji-opt="${q.a}"]`);
+  // v10.499: Kecsi előbb rosszat nyom, aztán meggondolja magát (még nem válaszolt mindenki)
+  await click(p, `#__k [data-benji-opt="${wrong}"]`);
   await p.waitForTimeout(60);
   ok(/Beküldve/.test(await txt(p, '#__k')), 'a beküldés AZONNAL látszik a telefonon (a pillanatkép előtt)');
+  ok(await p.evaluate(() => document.querySelector('#__k [data-benji-sent]')?.getAttribute('data-benji-sent')) === 'open' && /másikra is nyomhatsz/.test(await txt(p, '#__k')),
+     'beküldés után: „másikra is nyomhatsz" (a kör még nyitott)');
+  await p.waitForTimeout(LAG + 200);
+  const canClickOther = await p.evaluate(a => !document.querySelector(`#__k [data-benji-opt="${a}"]`).disabled, q.a);
+  ok(canClickOther, 'a többi opció a beküldés után is nyomható');
+  await click(p, `#__k [data-benji-opt="${q.a}"]`);
+  await p.waitForTimeout(80);
+  ok(await p.evaluate(a => document.querySelector(`#__k [data-benji-opt="${a}"]`)?.getAttribute('data-benji-optstate'), q.a) === 'picked', 'a módosítás AZONNAL látszik a telefonon');
+  ok(((await p.evaluate(c => window.__fbStore['rooms'][c].benjiAns, CODE)) || {}).p1?.a === q.a, 'a szobában a MÓDOSÍTOTT válasz áll');
   await p.waitForTimeout(LAG + 200);
   const doneK = await p.evaluate(() => [...document.querySelectorAll('#__host [data-benji-done="1"]')].length);
   const hostOptStates = await p.evaluate(() => [...document.querySelectorAll('#__host [data-benji-opt]')].map(x => x.getAttribute('data-benji-optstate')).join(','));
   ok(doneK === 1 && (await st(p)).phase === 'q', 'a host látja, hogy EGY ember válaszolt, a kör még fut');
   ok(hostOptStates === ',,,', 'a host NEM mutatja, ki mit válaszolt', hostOptStates);
   await click(p, `#__v [data-benji-opt="${wrong}"]`);
+  // Mindenki válaszolt → Kecsi telefonja lezár (a felfedés még nem ért oda).
+  await p.waitForTimeout(LAG + 150);
+  const lockK = await p.evaluate(() => ({ s: document.querySelector('#__k [data-benji-sent]')?.getAttribute('data-benji-sent'),
+    free: [...document.querySelectorAll('#__k [data-benji-opt]')].filter(b => !b.disabled).length, ph: document.querySelector('#__k [data-benji-phone]')?.getAttribute('data-benji-phone') }));
+  ok(lockK.ph === 'reveal' || (lockK.s === 'locked' && lockK.free === 0), 'mindenki válaszolt → a telefon lezár, nincs több módosítás', JSON.stringify(lockK));
   ok(await waitFor(p, async () => ((await st(p)) || {}).phase === 'reveal'), 'mindenki válaszolt → felfedés');
   s = await st(p);
   ok((s.scores || {}).p1 === 1 && !(s.scores || {}).p2, 'Kecsi +1 pont, Vivi semmi', JSON.stringify(s.scores));
@@ -199,13 +214,20 @@ const waitFor = async (p, fn, ms = 4000) => { const t0 = Date.now(); while (Date
   live = await p.evaluate(() => window.__live);
   ok(JSON.stringify(live[2]) === '{"p2":3}', 'második segítség jó válasszal: 1 korty × 3', JSON.stringify(live[2]));
 
-  // 4. kérdés: senki nem válaszol → lejár az idő
+  // 4. kérdés: Kecsi rosszat nyom, majd átírja jóra; Vivi nem válaszol → lejár az idő.
+  // ⚠️ A felfedés a LEGFRISSEBB válaszokat könyveli (nem a kérdés eleji üreset).
   await click(p, '[data-benji-next]');
-  ok(await waitFor(p, async () => ((await st(p)) || {}).phase === 'reveal', 9000), 'senki nem válaszol → lejár az idő, jön a felfedés');
-  live = await p.evaluate(() => window.__live);
-  ok(JSON.stringify(live[3]) === '{"p1":3,"p2":3}', 'a kifutás mindkettőnek korty', JSON.stringify(live[3]));
+  await p.waitForTimeout(LAG + 300);
+  s = await st(p); q = s.qs[3]; wrong = [0,1,2,3].find(i => i !== q.a);
+  await click(p, `#__k [data-benji-opt="${wrong}"]`);
   await p.waitForTimeout(LAG + 200);
-  ok(/Kifutottál/.test(await txt(p, '#__k')), 'a telefon: „Kifutottál az időből"');
+  await click(p, `#__k [data-benji-opt="${q.a}"]`);
+  ok(await waitFor(p, async () => ((await st(p)) || {}).phase === 'reveal', 9000), 'Vivi nem válaszol → lejár az idő, jön a felfedés');
+  live = await p.evaluate(() => window.__live);
+  ok(JSON.stringify(live[3]) === '{"p2":3}', 'lejáratkor: csak a kifutott Vivi iszik, Kecsi módosított jó válasza számít', JSON.stringify(live[3]));
+  ok(((await st(p)).scores || {}).p1 === 4, 'Kecsi pontot kap a lejáratkor felfedett kérdésre', JSON.stringify((await st(p)).scores));
+  await p.waitForTimeout(LAG + 200);
+  ok(/Kifutottál/.test(await txt(p, '#__v')), 'Vivi telefonja: „Kifutottál az időből"');
 
   // vége
   ok(/Végeredmény/.test(await txt(p, '[data-benji-next]')), 'az utolsó kérdés után „Végeredmény"');
@@ -215,10 +237,10 @@ const waitFor = async (p, fn, ms = 4000) => { const t0 = Date.now(); while (Date
   ok(s.phase === 'end', 'vége állapot');
   const res = await p.evaluate(() => window.__res && { w: (window.__res.winners || []).map(x => x.id), n: window.__res.winNote });
   const adv = await p.evaluate(() => window.__adv);
-  ok(res && JSON.stringify(res.w) === '["p1"]' && /3\/4 helyes/.test(res.n), 'a banner: Kecsi nyert, 3/4 helyes', JSON.stringify(res));
+  ok(res && JSON.stringify(res.w) === '["p1"]' && /4\/4 helyes/.test(res.n), 'a banner: Kecsi nyert, 4/4 helyes', JSON.stringify(res));
   ok(adv && JSON.stringify(adv.pm) === '{"p1":1}' && JSON.stringify(adv.dm) === '{}', 'onAdvance: Kecsi partipont, kortyot NEM könyvel még egyszer', JSON.stringify(adv));
   ok(/Végeredmény/.test(await txt(p, '#__k')) && !!(await p.evaluate(() => document.querySelector('#__v [data-benji-board]'))), 'a telefonokon is a végeredmény');
-  ok(JSON.stringify(s.drinks) === '{"p2":12,"p1":3}', 'a játék saját korty-táblája', JSON.stringify(s.drinks));
+  ok(JSON.stringify(s.drinks) === '{"p2":12}', 'a játék saját korty-táblája', JSON.stringify(s.drinks));
 
   // ── 4. OFFLINE ──
   console.log('\n===== 4. OFFLINE =====');

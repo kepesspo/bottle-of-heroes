@@ -35325,7 +35325,7 @@ window.bohFloat = function (el, text, color) {
 
 
 // ─── Theme (Polished · Mint) ───────────────────────────────────
-const APP_VERSION = 'v10.498';
+const APP_VERSION = 'v10.499';
 
 // ── Service Worker: cache az azonnali indításhoz (csak http/https alatt) ──
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
@@ -65122,10 +65122,12 @@ function BenjiGame({ players, roomCode, gameIdx, gameMeta, onAdvance, onResult, 
     if (Object.keys(live).length && typeof onLiveDrinkUpdate === 'function') onLiveDrinkUpdate(live);
     put({ ...st, phase:'reveal', res, scores, drinks, helps });
   }
+  const revealRef = React.useRef(reveal);
+  revealRef.current = reveal;
   React.useEffect(() => {
     if (phase !== 'q' || !q) return;
-    if (allAnswered) { const t = setTimeout(reveal, 500); return () => clearTimeout(t); }
-    const t = setTimeout(reveal, Math.max(0, st.qAt + totalMs - Date.now()) + 300);
+    if (allAnswered) { const t = setTimeout(() => revealRef.current(), 500); return () => clearTimeout(t); }
+    const t = setTimeout(() => revealRef.current(), Math.max(0, st.qAt + totalMs - Date.now()) + 300);
     return () => clearTimeout(t);
   }, [phase, qi, allAnswered, st && st.qAt]);
 
@@ -65308,6 +65310,15 @@ function BenjiObserverView({ room, code, observerName, fixedId, onLeave }) {
   const my = mine[qi] || (roomA && roomA.qi === qi ? roomA : null) || null;
   const picked = my && my.a !== null && my.a !== undefined ? my.a : null;
   const helped = !!(my && my.h);
+  // Mindenki válaszolt? Ekkor a válasz lezárul (a host fél másodperc múlva felfed).
+  const allIn = (() => {
+    const js = (st && st.joined) || []; const am = room.benjiAns || {};
+    if (!js.length) return false;
+    return js.every(id => {
+      const a = id === selId ? my : am[id];
+      return a && a.qi === qi && a.a !== null && a.a !== undefined;
+    });
+  })();
   // Saját óra: a kérdés MEGÉRKEZÉSÉTŐL számol (a host órája más eszközön jár).
   const seenRef = React.useRef({});
   if (phase === 'q' && seenRef.current[qi] === undefined) seenRef.current[qi] = Date.now();
@@ -65321,7 +65332,8 @@ function BenjiObserverView({ room, code, observerName, fixedId, onLeave }) {
     const ref = bohRoomRef(code);
     ref && ref.update({ ['benjiAns.' + me.id]: { qi, a, h, tok: benjiTok() } }).catch(() => {});
   };
-  const answer = (i) => { if (picked !== null || phase !== 'q' || left <= 0) return; send(i, helped); };
+  const canChange = phase === 'q' && left > 0 && !allIn;
+  const answer = (i) => { if (!canChange || i === picked) return; send(i, helped); };
   const useHelp = () => { if (helped || picked !== null) return; send(null, true); };
   const helpsUsed = st && me ? ((st.helps || {})[me.id] || 0) : 0;
   const gone = helped && q && me ? benjiHelpRemoved(q, qi, me.id) : [];
@@ -65386,7 +65398,7 @@ function BenjiObserverView({ room, code, observerName, fixedId, onLeave }) {
           const state = inReveal ? (i === q.a ? 'right' : (res && res.a === i ? 'wrong' : null))
             : picked === i ? 'picked' : gone.includes(i) ? 'gone' : null;
           return <BenjiOption key={i} q={q} i={i} state={state}
-            onClick={isIn && !inReveal && picked === null && left > 0 && !gone.includes(i) ? () => answer(i) : null} />;
+            onClick={isIn && !inReveal && canChange && picked !== i && !gone.includes(i) ? () => answer(i) : null} />;
         })}
       </div>
       {isIn && !inReveal && st.help && picked === null && !helped && left > 0 && (
@@ -65394,7 +65406,12 @@ function BenjiObserverView({ room, code, observerName, fixedId, onLeave }) {
           💡 Segítség {helpsUsed >= 1 ? '(1 korty)' : '(ingyenes)'}
         </button>
       )}
-      {!inReveal && picked !== null && <div data-benji-sent style={{ fontFamily:T.font, fontWeight:800, fontSize:14, color:T.inkSoft }}>Beküldve — várjuk a többieket…</div>}
+      {!inReveal && picked !== null && (
+        <div data-benji-sent={canChange ? 'open' : 'locked'} style={{ textAlign:'center', fontFamily:T.font, fontWeight:800, fontSize:14, color:T.inkSoft }}>
+          {canChange ? 'Beküldve — várjuk a többieket…' : 'Mindenki válaszolt — jön a megoldás…'}
+          {canChange && <div style={{ fontWeight:600, fontSize:12.5, color:T.inkMute, marginTop:3 }}>Amíg nem válaszolt mindenki, másikra is nyomhatsz.</div>}
+        </div>
+      )}
       {!inReveal && picked === null && left <= 0 && isIn && <div style={{ fontFamily:T.font, fontWeight:800, fontSize:14, color:T.coral }}>Lejárt az idő!</div>}
       {inReveal && res && (
         <div data-benji-myres={res.ok ? 'ok' : 'bad'} style={{ width:'100%', padding:'12px 14px', borderRadius:16, background: res.ok ? '#DCF3EA' : T.coralSoft, textAlign:'center', fontFamily:T.font, fontWeight:900, fontSize:17, color: res.ok ? '#2E9E76' : T.coral, boxSizing:'border-box' }}>

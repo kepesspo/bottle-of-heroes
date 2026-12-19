@@ -4915,3 +4915,21 @@ Teszt: `node tests/benji_test.js` (adat, generátor 900 kérdésen, host + két 
 késéssel végig, offline, beállítások). Igazítva: `stake_test` VART_NULL, `gameorder_test` és
 `dnr_button_test` DNR-köre (hét játék).
 A `roomcreate_fn_test` a játéklistán előbb kikapcsolja a DNR-módot (v10.348 óta tartósan piros volt — a Lóverseny csak a teljes listán van).
+
+## Benji kedvence: a válasz módosítható + a lejárati könyvelés javítva (v10.499)
+- **A válasz módosítható**, amíg **van idő ÉS nem válaszolt mindenki** (`canChange` a
+  `BenjiObserverView`-ban): beküldés után a többi opció nyomható marad, a telefon „másikra is
+  nyomhatsz" sort ír (`data-benji-sent="open"`). A telefon maga számolja, hogy mindenki válaszolt-e
+  (`allIn` — a szoba `benjiAns`-a + a SAJÁT helyi válasza); ekkor lezár (`data-benji-sent="locked"`,
+  minden opció tiltva), és a host fél másodperc múlva felfed. A host oldalon nem kellett változás:
+  a `benjiAns.<pid>` felülíródik, a felfedés a legutolsót könyveli. A segítség továbbra is csak a
+  válasz ELŐTT kérhető. Offline (egy telefon, egy válaszoló) nincs módosítás: az egyetlen válasz
+  már „mindenki", tehát a szabály szerint rögtön felfed.
+- **⚠️ Hiba volt (v10.498): a lejáratos felfedés a kérdés ELEJI válaszokkal könyvelt.** Az időzítő
+  a `reveal` closure-t az effekt lefutásakor rögzítette (deps: `phase, qi, allAnswered, qAt`), és
+  egy részleges válasz egyiket sem változtatja. Ha valaki válaszolt, de nem mindenki, lejáratkor a
+  válaszolót is „Kifutott"-nak vette (korty, pont nélkül). Most `revealRef` — az időzítő mindig a
+  legfrissebb `reveal`-t hívja. Új időzített akciónál ugyanez: ne a closure-t add a `setTimeout`-nak.
+Teszt: `benji_test.js` — 1. kérdés: rossz → módosítás jóra (a store-ban a módosított áll), majd
+mindenki válaszolt → a telefon lezár; 4. kérdés: módosítás után lejár az idő, és Kecsi pontot kap.
+A régi (closure-os) időzítővel a 4. kérdés blokkja elbukik (`{"p1":3,"p2":3}`).
