@@ -91,6 +91,31 @@ const waitFor = async (p, fn, ms = 4000) => { const t0 = Date.now(); while (Date
   ok(gen.bad.length === 0, `${gen.n} generált kérdés mind szabályos (pop ${gen.pops}, zászló ${gen.flags}, körvonal ${gen.shapesN})`, gen.bad.join(' | '));
   ok(gen.euOk, 'a régió- és ismertség-szűrő tart (Európa, ★)');
 
+  // v10.502: Pénznem-kérdés
+  const cur = await p.evaluate(() => {
+    const bad = []; let n = 0; const asked = new Set();
+    for (let k = 0; k < 10; k++) for (const level of ['easy','mid','hard']) {
+      benjiBuildQuestions(benjiCfgOf({ benjiConfig: { fame: 4, count: 120, level, types: ['cur'] } })).forEach(q => {
+        n++; asked.add(q.c);
+        const c = BENJI_BY_ID[q.c], k2 = BENJI_CUR[q.c];
+        if (q.t !== 'cur') bad.push('nem cur');
+        if (q.o.length !== 4 || new Set(q.o).size !== 4) bad.push('nem 4 különböző pénznem: ' + q.c + ' ' + q.o);
+        if (q.o[q.a] !== k2.b) bad.push('rossz megfejtés ' + q.c);
+        if (benjiCurGiveaway(c)) bad.push('árulkodó pénznem kérdezve: ' + q.c);
+        if (q.o.some(x => !Object.values(BENJI_CUR).some(v => v.b === x))) bad.push('ismeretlen opció ' + q.o);
+      });
+    }
+    let hu = null;
+    for (let k = 0; k < 400 && !hu; k++) { const q = benjiBuildQuestions(benjiCfgOf({ benjiConfig: { regions:['eu'], fame: 4, count: 60, level:'hard', types:['cur'] } })).find(q => q.c === 'HU'); if (q) hu = q.o; }
+    return { bad: bad.slice(0, 4), n, curN: Object.keys(BENJI_CUR).length, askedAF: asked.has('AF') || asked.has('BO') || asked.has('SL'),
+      types: benjiCfgOf({}).types, hu, lab: benjiOptLabel({ t:'cur' }, 'forint') };
+  });
+  ok(cur.curN === 196 && cur.bad.length === 0, `${cur.n} pénznem-kérdés mind szabályos (196 ország pénzneme, 4 különböző „család")`, cur.bad.join(' | '));
+  ok(!cur.askedAF, 'az árulkodó pénznemű országot (afgáni, boliviano, leone) nem kérdezi');
+  ok(cur.types.includes('cur'), 'a pénznem az alapértelmezett típusok között van');
+  ok(cur.hu && cur.hu.includes('forint') && cur.hu.filter(x => ['euró','lej','dinár','hrivnya'].includes(x)).length === 3, 'nehéz szinten a forint mellé a szomszédok pénzneme jön', JSON.stringify(cur.hu));
+  ok(cur.lab === 'Forint', 'a válasz-gombon nagy kezdőbetűvel');
+
   // v10.501: Nehezítés — a rossz válaszok a szint szerint
   const lv = await p.evaluate(() => {
     const out = {}; const bad = [];
@@ -114,6 +139,12 @@ const waitFor = async (p, fn, ms = 4000) => { const t0 = Date.now(); while (Date
     for (let k = 0; k < 400 && !hu; k++) { const q = benjiBuildQuestions(benjiCfgOf({ benjiConfig: { regions:['eu'], fame: 4, count: 60, level:'hard', types:['cap'] } })).find(q => q.c === 'HU'); if (q) hu = q.o; }
     return { out, bad: bad.slice(0, 3), hu, geoN: Object.keys(BENJI_GEO).length };
   });
+  const curCard = await p.evaluate(() => {
+    const d = document.createElement('div'); document.body.appendChild(d);
+    ReactDOM.flushSync(() => ReactDOM.createRoot(d).render(React.createElement(BenjiAnswerCard, { q: { t:'cur', c:'HU', o:['forint','euró','lej','dinár'], a:0 } })));
+    const t = d.textContent; d.remove(); return t;
+  });
+  ok(/Magyarország pénzneme: magyar forint/.test(curCard) && /Kód: HUF/.test(curCard), 'a megfejtés-kártya a teljes pénznem-nevet és a kódot írja', curCard);
   ok(lv.geoN === 197 && lv.bad.length === 0, 'mind a 197 országnak van földrajzi adata, minden szinten szabályos a kérdés', lv.bad.join(' | '));
   ok(lv.out.hard.km < lv.out.mid.km && lv.out.mid.km < lv.out.easy.km, 'a rossz válaszok átlagos távolsága: nehéz < közepes < könnyű', JSON.stringify(lv.out));
   ok(lv.out.hard.nbShare >= 0.85, 'nehéz szinten a rossz válaszok szinte mind a megfejtés szomszédai (ahol van elég szomszéd)', JSON.stringify(lv.out.hard));

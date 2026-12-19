@@ -4969,3 +4969,20 @@ körvonal-lét szűrője minden szinten él.
 Teszt: `benji_test.js` 2. blokk — 197 ország földrajzi adata; az átlagos távolság nehéz (~960 km)
 < közepes (~3200) < könnyű (~8500); nehéz szinten ahol van ≥ 3 szomszéd, a rossz válaszok mind
 szomszédok; könnyű szinten mind más földrészről; Budapest példa; a beállító lap „Nehéz" gombja.
+
+## Benji kedvence: új kérdéstípus — Pénznem (v10.502)
+`BENJI_TYPES` ötödik tagja: **`cur`** (💰 Pénznem, „Mi a pénzneme?"), az alapértelmezett típusok
+között. Adat: `benji_currency.txt` → beágyazva `BENJI_CUR_RAW` (`ISO|kód|rövid név|teljes név`,
+ugyanabban a sorrendben, mint a `benji_countries.txt` — a patch ellenőrzi). Zimbabwe kimarad
+(`-`: a ZiG mellett az USD a valódi fizetőeszköz).
+- **⚠️ A válasz-gombon a RÖVID név (a „család") áll** — dollár, frank, euró, rúpia… —, és a négy
+  opció ebben KÜLÖNBÖZIK. A teljes név („kanadai dollár") a nevével kiadná magát, ezért az csak a
+  megfejtés-kártyán jelenik meg, a valutakóddal („Kód: HUF").
+- **Árulkodó pénznem** (`benjiCurGiveaway`: a rövid név az ország nevével kezdődik vagy benne van —
+  afgáni, boliviano, leone) → az az ország nem kap pénznem-kérdést.
+- A zavaró válaszokat a **Nehezítés** ugyanúgy válogatja (nehéz szinten a szomszédok pénzneme: a
+  forint mellé euró / lej / dinár / hrivnya), csak az azonos „családú" ország kimarad.
+- Bulgária 2026 óta euró. Ha egy ország pénzneme változik, a `benji_currency.txt`-t kell javítani,
+  és újrafuttatni a patch beágyazását.
+Teszt: `benji_test.js` 2. blokk (3600 pénznem-kérdés három szinten: 4 különböző család, helyes
+megfejtés, nincs árulkodó; a forint-példa; a megfejtés-kártya szövege).
