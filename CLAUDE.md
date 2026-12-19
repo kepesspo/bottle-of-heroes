@@ -4861,3 +4861,19 @@ A Kiegészítők régi **Betűsorsoló** eszköze (`id:'letter'`) helyén az **O
 Teszt: `node tests/ovfj_tool_test.js` (a Wikipédiát a teszt szolgálja ki `page.route`-tal, a
 mikrofont egy hamis `SpeechRecognition`). Igazítva: `gametools_test` (`data-tool-open="ovfj"`).
 
+### Szó-ellenőrző: Wikipédia helyett Google keresés (v10.497)
+Tulajdonosi kérés. **Felülírja a v10.496 2. lépését** (a Wikipédia-lekérdezés, `OVFJ_CAT_HINTS`, a négy
+kimenet — mind kikerült). Most:
+- **a kezdőbetűt az app dönti el** (változatlanul `ovfjLetterOk`): rossz → „Nem ér", és NINCS Google;
+- **jó betűnél megnyílik a Google** új lapon (`ovfjGoogleUrl`): a szó + a kategória szava
+  (`OVFJ_GOOGLE_HINT`: „bécs város", „béla férfinév", „béla női név"…; Tárgynál és Híres embernél csak
+  a szó). A létezést és a kategóriát a TÁRSASÁG dönti el — a Google-t az app nem tudja kérdezni
+  (fizetős API-kulcs kellene, és a kulcs a böngészőben ülne).
+- ⚠️ **A lap csak felhasználói gesztusra nyílik magától** (Ellenőrzés gomb, Enter). A bemondott szónál
+  (`onresult`) nincs gesztus, a böngésző blokkolná → ott csak a kártya „Keresés a Google-ben" gombja.
+- ⚠️ **`window.open` `'noopener'` NÉLKÜL**, az openert utólag vágjuk el: a `noopener` jellemzővel a
+  `window.open` MINDIG `null`-t ad, és nem tudnánk, hogy megnyílt-e. Letiltott felugró ablaknál a kártya
+  nem állítja, hogy „Megnyitottam", a gomb ad linket (`data-ovfj-google`).
+Teszt: `tests/ovfj_tool_test.js` (a `window.open`-t rögzítő stubbal; a külső kérések naplózva — Wikipédia
+nem megy ki).
+
