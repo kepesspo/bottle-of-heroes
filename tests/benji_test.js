@@ -529,6 +529,62 @@ const waitFor = async (p, fn, ms = 4000) => { const t0 = Date.now(); while (Date
   ok(await waitFor(p, async () => !!(await p.evaluate(() => document.querySelector('#__off2 [data-benji-next]')))), 'offline csúszka: beküldés után felfedés');
   ok(await p.evaluate(() => /\+1 pont/.test(document.querySelector('#__off2 [data-benji-reveal]')?.textContent || '')) && (await p.evaluate(() => window.__live2.length)) === 0, 'offline: a ±25%-on belüli tipp pontot ér, nincs korty');
 
+
+  // ── 4c. GYORSASÁGI PONTOZÁS (v10.505) ──
+  console.log('\n===== 4c. GYORSASAGI PONTOZAS =====');
+  const sp = await p.evaluate(() => ({ t: [0, 2500, 5000, 9000].map(ms => benjiSpeedPts(ms, 5000)).join(','), def: benjiCfgOf({}).speed, on: benjiCfgOf({ benjiConfig: { speed: true } }).speed }));
+  ok(sp.t === '1000,750,500,500' && sp.def === false && sp.on === true, 'a képlet: azonnal 1000, félidőnél 750, a végén 500 (alapból KI)', JSON.stringify(sp));
+  const CODE3 = '880044';
+  await p.evaluate(({ pl, code, lag }) => {
+    document.getElementById('__off2')?.remove();
+    window.__benjiSpeed = 0.25;   // 20 mp → 5 mp
+    window.__fbStore['rooms'][code] = { code, players: pl, gameIdx: 0, selectedGames: ['benji'] };
+    window.__res3 = null; window.__adv3 = null; window.__live3 = [];
+    const mk = (id, top) => { const d = document.createElement('div'); d.id = id; d.style.cssText = `position:absolute;left:0;top:${top}px;width:402px;height:700px;overflow:auto;z-index:9;background:#fff`; document.body.appendChild(d); return d; };
+    ReactDOM.createRoot(mk('__h3', 0)).render(React.createElement(BenjiGame, { gameIdx: 0, players: pl, roomCode: code, drinkMult: 1,
+      gameMeta: { benjiConfig: { count: 1, secs: 20, types: ['cap'], fame: 2, speed: true } },
+      onResult: r => { window.__res3 = r; }, onAdvance: (dm, pm) => { window.__adv3 = { dm, pm }; }, onLiveDrinkUpdate: m => { window.__live3.push(m); } }));
+    const phone = (id, top) => {
+      function W() {
+        const [room, setRoom] = React.useState(() => window.__fbStore['rooms'][code]);
+        React.useEffect(() => firebase.firestore().collection('rooms').doc(code).onSnapshot(s => { const d = s.data() || null; setTimeout(() => setRoom(d), lag); }), []);
+        return room ? React.createElement(BenjiObserverView, { code, room, observerName: null }) : null;
+      }
+      ReactDOM.createRoot(mk(id, top)).render(React.createElement(W));
+    };
+    phone('__k3', 700); phone('__v3', 1400);
+  }, { pl: PL, code: CODE3, lag: LAG });
+  await p.waitForTimeout(800);
+  const st3 = () => p.evaluate(c => (window.__fbStore['rooms'][c] || {}).benjiState || null, CODE3);
+  await p.evaluate(() => { const x = [...document.querySelectorAll('button')].find(y => /nem játszik/.test(y.textContent)); x && x.click(); });
+  await p.waitForTimeout(400);
+  ok(await p.evaluate(() => !!document.querySelector('#__h3 [data-benji-speedchip]')), 'a lobbyban látszik: ⚡ Gyorsasági pontozás');
+  await click(p, '#__k3 [data-benji-pick="p1"]'); await click(p, '#__v3 [data-benji-pick="p2"]');
+  await p.waitForTimeout(LAG + 500);
+  await click(p, '#__h3 [data-benji-start]');
+  await p.waitForTimeout(LAG + 400);
+  let s3 = await st3();
+  const right = s3.qs[0].a;
+  await click(p, `#__k3 [data-benji-opt="${right}"]`);          // Kecsi azonnal
+  await p.waitForTimeout(2200);
+  await click(p, `#__v3 [data-benji-opt="${right}"]`);          // Vivi ~2 mp-cel később
+  ok(await waitFor(p, async () => ((await st3()) || {}).phase === 'reveal'), 'mindketten jól válaszoltak → felfedés');
+  s3 = await st3();
+  const pk = (s3.scores || {}).p1 || 0, pv = (s3.scores || {}).p2 || 0;
+  ok(pk > pv && pk >= 880 && pk <= 1000 && pv >= 500 && pv < pk - 100, 'a gyorsabb több pontot kap (Kecsi > Vivi, mindkettő 500–1000)', JSON.stringify(s3.scores));
+  ok(JSON.stringify(s3.hits) === '{"p1":1,"p2":1}' && (await p.evaluate(() => window.__live3.length)) === 0, 'a találatok külön számolódnak, jó válaszra nincs korty', JSON.stringify(s3.hits));
+  await p.waitForTimeout(LAG + 200);
+  const kt = await txt(p, '#__k3 [data-benji-myres]');
+  ok(new RegExp('\\+' + pk + ' pont').test(kt) && /mp alatt/.test(kt), 'a telefon kiírja a pontot és a válaszidőt', kt);
+  ok(new RegExp('\\+' + pv + ' pont').test(await txt(p, '#__h3 [data-benji-res="p2"]')) && /mp/.test(await txt(p, '#__h3 [data-benji-res="p2"]')), 'a host felfedés-sora is pontot + időt mutat');
+  await click(p, '#__h3 [data-benji-next]');
+  await p.waitForTimeout(LAG + 600);
+  const bt = await txt(p, '#__h3 [data-benji-board]');
+  ok(/pont/.test(bt) && /1 \/ 1 helyes/.test(bt), 'a végeredmény pontszámot és helyes-számot mutat', bt.replace(/\s+/g, ' '));
+  const r3 = await p.evaluate(() => ({ res: window.__res3, adv: window.__adv3 }));
+  ok(r3.res && JSON.stringify(r3.res.winners.map(x => x.id)) === '["p1"]' && new RegExp(pk + ' pont').test(r3.res.winNote) && JSON.stringify(r3.adv.pm) === '{"p1":1}', 'a gyorsabb nyer, partipontot kap', JSON.stringify(r3.res && r3.res.winNote));
+  await p.evaluate(() => ['__h3','__k3','__v3'].forEach(id => document.getElementById(id)?.remove()));
+
   // ── 5. BEÁLLÍTÓ LAP ──
   console.log('\n===== 5. BEALLITASOK =====');
   await p.evaluate(() => {
@@ -564,6 +620,10 @@ const waitFor = async (p, fn, ms = 4000) => { const t0 = Date.now(); while (Date
   await p.waitForTimeout(100);
   ok(hardBtn && (await p.evaluate(() => window.__cfg.level)) === 'hard', 'a nehezítés állítható (Nehéz)');
   ok(/szomszédai/.test(await p.evaluate(() => document.body.innerText)), 'a sor kiírja, mit jelent a nehéz szint');
+  ok(/Gyorsasági pontozás/.test(await p.evaluate(() => document.body.innerText)), 'a lapon van Gyorsasági pontozás sor');
+  const spOn = await p.evaluate(() => { const b = [...document.querySelectorAll('button')].filter(y => y.textContent.trim() === 'Be'); const x = b[b.length - 1]; if (!x) return false; x.click(); return true; });
+  await p.waitForTimeout(100);
+  ok(spOn && (await p.evaluate(() => window.__cfg.speed)) === true && /Kahoot/.test(await p.evaluate(() => document.body.innerText)), 'a gyorsasági pontozás bekapcsolható, a sor kiírja a szabályt');
 
   ok(errs.length === 0, 'nincs JS hiba', errs.slice(0, 3).join(' | '));
   await b.close();

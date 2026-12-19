@@ -5027,3 +5027,16 @@ típusok között. A válaszok országok (mint a zászlónál), a Nehezítés ug
 - A képeket az app nem tárolja (a repóban nincs fotó) — a fejlesztői környezetből a Wikimedia
   rate-limitel, ezért a helyszínek fájlnevei nincsenek előre ellenőrizve; a futásidejű választó erre épül.
 Teszt: `benji_test.js` 3b. blokk (a Wikimediát a teszt szolgálja ki `page.route`-tal).
+
+## Benji kedvence: gyorsasági pontozás — mint a Kahootban (v10.505)
+Új beállítás: **Gyorsasági pontozás** (`benjiConfig.speed`, alapból KI; a lap alján, a Segítség alatt).
+Bekapcsolva a jó válasz **500–1000 pont** (`benjiSpeedPts(ms, totalMs)`): azonnal 1000, lineárisan
+csökken, az idő végén 500. A rossz válasz / kifutás változatlanul 1 korty (× nehézség), a csúszkás
+népesség-kérdésnél a legközelebbi kap pontot ugyanígy, a saját válaszideje szerint.
+- **A válaszidő a telefon SAJÁT órája szerint** megy (`benjiAns.<pid>.ms`, a kérdés megérkezésétől —
+  a hálózati késés nem bünteti); **módosításnál az utolsó számít**. Offline a host a `qAt`-tól mér.
+- A beállítás a kezdéskor lemegy az állapotba (`benjiState.speed`), mint a `secs` / `help`.
+- **Külön számláló a találatokra**: `benjiState.hits` — gyors módban a tábla `N pont` + `k / n helyes`,
+  sima módban a régi `k / n`. A nyertes a legtöbb PONTOT gyűjtő (partipont +1, mint eddig).
+- A felfedés a pontot és az időt is kiírja (host-sor: `+960 pont · 1,2 mp`, telefon: „⚡ 1,2 mp alatt").
+Teszt: `benji_test.js` 4c. blokk (képlet, két telefon: a gyorsabb több pontot kap és nyer) és 5. blokk.
