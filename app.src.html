@@ -35325,7 +35325,7 @@ window.bohFloat = function (el, text, color) {
 
 
 // ─── Theme (Polished · Mint) ───────────────────────────────────
-const APP_VERSION = 'v10.503';
+const APP_VERSION = 'v10.504';
 
 // ── Service Worker: cache az azonnali indításhoz (csak http/https alatt) ──
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
@@ -64816,7 +64816,138 @@ const BENJI_TYPES = [
   { k:'pop',   l:'Népesség',     e:'👥', q:'Hány lakosa van?' },
   { k:'shape', l:'Térképvázlat', e:'🗺️', q:'Melyik ország ez?' },
   { k:'cur',   l:'Pénznem',      e:'💰', q:'Mi a pénzneme?' },
+  { k:'photo', l:'Hol készült?', e:'📷', q:'Melyik országban készült a kép?' },
 ];
+// „Hol készült a kép?": ISO|angol Wikipédia-cikk|helyszín|város/vidék|tipp1|tipp2|tipp3|Commons-fájl.
+// ⚠️ A képek JÁTÉK KÖZBEN töltődnek a Wikimediáról (minden eszköz maga kéri le, `origin=*`):
+// a megadott Commons-fájl, vagy ha nincs, a cikk képei közül az első SZABAD LICENCŰ JPEG
+// fotó — logó, térkép, címer, zászló kimarad. Hiba esetén a tippekből is kitalálható.
+const BENJI_PLACES_RAW = `FR|Eiffel_Tower|Eiffel-torony|Párizs|Nyugat-Európában van.|Itt a bagett, a croissant és a sajt nemzeti büszkeség.|A fővárosban áll, a Szajna partján.|Tour_Eiffel_Wikimedia_Commons.jpg
+FR|Mont-Saint-Michel|Mont-Saint-Michel|Normandia|Nyugat-Európában van, a tenger partján.|Apálykor gyalog is megközelíthető kolostor-sziget.|Az ország a pezsgőről, a croissant-ról és a csigaevésről is híres.|
+IT|Colosseum|Colosseum|Róma|Dél-Európában van.|Ókori aréna, ahol gladiátorok küzdöttek.|Az ország alakja egy csizmára hasonlít.|
+IT|Leaning_Tower_of_Pisa|Pisai ferde torony|Pisa|Dél-Európában van.|A torony már az építése közben megdőlt.|Ez az ország a pizza és a spagetti hazája.|
+IT|Grand_Canal_(Venice)|Canal Grande|Velence|Dél-Európában van, a tenger partján.|A városban utcák helyett csatornák vannak, gondolával közlekednek.|Az ország alakja egy csizmára hasonlít.|
+ES|Sagrada_Família|Sagrada Família|Barcelona|Dél-Európában van.|Gaudí temploma — több mint 140 éve épül.|Itt a flamenco, a paella és a bikaviadal hazája.|
+ES|Alhambra|Alhambra|Granada|Dél-Európában van.|Mór erődpalota, arab díszítéssel.|Az ország az Ibériai-félsziget nagyobbik része.|
+PT|Belém_Tower|Belémi torony|Lisszabon|Európa legnyugatibb részén van.|A felfedezők innen indultak hajóval az óceánra.|A kisebbik ország az Ibériai-félszigeten.|
+GB|Big_Ben|Big Ben (Erzsébet-torony)|London|Európában van, egy szigeten.|Itt balra hajtanak, és délután teát isznak.|A fővárosban áll, a Temze partján.|
+GB|Stonehenge|Stonehenge|Wiltshire|Európában van, egy szigeten.|Több ezer éves kőkör — máig vita, mire szolgált.|Itt balra hajtanak, és a király a pénzen is ott van.|
+IE|Cliffs_of_Moher|Moheri sziklák|Clare megye|Európában van, egy szigeten.|Zöld dombok, ír kocsmák, lóherés ünnep márciusban.|A szigetország szomszédja keleten az Egyesült Királyság.|
+DE|Brandenburg_Gate|Brandenburgi kapu|Berlin|Közép-Európában van.|A sörfesztivál és a virsli hazája.|A fővárosa egykor fallal volt kettéosztva.|
+DE|Neuschwanstein_Castle|Neuschwanstein kastély|Bajorország|Közép-Európában van, az Alpok lábánál.|Erről a kastélyról mintázták a Disney-kastélyt.|A sörfesztivál és a virsli hazája.|
+NL|Kinderdijk|Kinderdijki szélmalmok|Kinderdijk|Nyugat-Európában van.|Az ország jó része a tengerszint alatt fekszik.|Tulipánok, fapapucs és rengeteg bicikli.|
+BE|Atomium|Atomium|Brüsszel|Nyugat-Európában van.|A csokoládé, a gofri és a sült krumpli hazája.|A fővárosában van az Európai Unió székhelye.|
+CH|Matterhorn|Matterhorn|Zermatt|Közép-Európában van, az Alpokban.|Órák, bankok és lyukas sajt — négy hivatalos nyelv.|Az ország semleges, és nem tagja az EU-nak.|
+AT|Schönbrunn_Palace|Schönbrunni kastély|Bécs|Közép-Európában van.|Sisi császárné nyári rezidenciája volt.|Magyarország nyugati szomszédja.|
+CZ|Charles_Bridge|Károly híd|Prága|Közép-Európában van.|A sör itt olcsóbb, mint a víz.|A fővárosát a Moldva szeli ketté.|
+HU|Hungarian_Parliament_Building|Országház|Budapest|Közép-Európában van.|Itt a gulyás, a pálinka és a Rubik-kocka hazája.|A fővárosban áll, a Duna partján.|
+PL|Wawel_Castle|Wawel|Krakkó|Közép-Európában van.|II. János Pál pápa és a pierogi hazája.|Chopin hazája; a fővárosa a Visztula partján fekszik.|
+HR|Plitvice_Lakes_National_Park|Plitvicei-tavak|Lika|Dél-Európában van, az Adria közelében.|Türkiz tavak és vízesések lépcsőzetesen.|Magyarország déli szomszédja, népszerű nyaralóhely.|
+GR|Parthenon|Parthenón|Athén|Dél-Európában van.|Az olimpia és a demokrácia szülőhelye.|A fővárosa fölött az Akropolisz áll.|
+GR|Meteora|Meteorák|Thesszália|Dél-Európában van.|Kolostorok a sziklatornyok tetején.|Az olimpia és a gyros hazája.|
+TR|Hagia_Sophia|Hagia Szophia|Isztambul|Két földrész határán van.|Előbb templom, aztán mecset, majd múzeum, ma ismét mecset.|A város a Boszporusz két partján fekszik.|
+TR|Pamukkale|Pamukkale|Denizli|Két földrész határán van.|Fehér mésztufa-teraszok meleg vízzel.|Az ország a kebabról és a baklaváról híres.|
+RU|Saint_Basil's_Cathedral|Vaszilij Blazsennij-székesegyház|Moszkva|Európa és Ázsia területén is fekszik.|Hagymakupolák, matrjoska és nagyon hideg tél.|A világ legnagyobb területű országa.|
+NO|Geirangerfjord|Geirangerfjord|Møre og Romsdal|Észak-Európában van.|Mély, hosszú fjordok és éjféli nap nyáron.|Skandináv ország, a lazac és az olaj hazája.|
+IS|Skógafoss|Skógafoss|Dél-Izland|Észak-Európában van, egy szigeten.|Vulkánok, gejzírek és északi fény.|Az ország neve „jégföldet” jelent.|
+DK|The_Little_Mermaid_(statue)|A kis hableány szobra|Koppenhága|Észak-Európában van.|Andersen meséiről és a LEGO-ról híres.|A fővárosa a Skandináv-félsziget közelében, egy szigeten fekszik.|
+RO|Bran_Castle|Törcsvári kastély|Brassó megye|Kelet-Európában van.|„Drakula kastélyaként” ismerik.|Magyarország keleti szomszédja.|
+EG|Great_Pyramid_of_Giza|Kheopsz-piramis|Gíza|Afrikában van.|Az ókori világ hét csodájának egyetlen ma is álló tagja.|A Nílus folyó partján fekvő ország.|
+EG|Abu_Simbel|Abu Szimbel|Asszuán|Afrikában van, a sivatagban.|Óriási ókori templom, egy fáraó szobraival.|A Nílus folyó partján fekvő ország.|
+MA|Jemaa_el-Fnaa|Dzsemaa el-Fna tér|Marrákes|Afrikában van.|Fűszerpiac, kígyóbűvölők, tajine.|Észak-Afrikában, Spanyolországgal szemben.|
+TZ|Mount_Kilimanjaro|Kilimandzsáró|Kilimandzsáró|Afrikában van.|Afrika legmagasabb hegye.|Az ország keleten az Indiai-óceánra néz, Kenya déli szomszédja.|
+ZA|Table_Mountain|Tábla-hegy|Fokváros|Afrikában van.|Lapos tetejű hegy egy kikötőváros fölött.|Afrika legdélibb országa.|
+KE|Maasai_Mara|Maasai Mara|Narok|Afrikában van.|Szafari: oroszlánok, zebrák, gnúcsordák.|Az ország a hosszútávfutóiról híres.|
+MG|Avenue_of_the_Baobabs|Baobabok útja|Morondava|Afrikában van, egy szigeten.|Óriási baobabfák sora.|A világ egyik legnagyobb szigete, a makik hazája.|
+JO|Petra|Petra|Maan|Közel-Keleten van.|Rózsaszín sziklába vájt ősi város.|Az ország a Holt-tenger partján fekszik.|
+AE|Burj_Khalifa|Burdzs Kalifa|Dubaj|Közel-Keleten van, a sivatagban.|A világ legmagasabb épülete.|Hét emírség szövetsége.|
+IN|Taj_Mahal|Tádzs Mahal|Ágra|Ázsiában van.|Egy uralkodó építtette elhunyt felesége emlékére.|A világ legnépesebb országa, a curry hazája.|
+CN|Great_Wall_of_China|Kínai nagy fal|Peking közelében|Ázsiában van.|Több ezer kilométer hosszú védőfal.|A pandák és a teatermesztés hazája.|
+CN|Forbidden_City|Tiltott Város|Peking|Ázsiában van.|Évszázadokig a császárok palotája.|A pandák és a teatermesztés hazája.|
+JP|Mount_Fuji|Fudzsi|Honsú|Ázsiában van, szigeteken.|Szabályos kúp alakú vulkán.|A szusi és a cseresznyevirág-ünnep hazája.|
+JP|Fushimi_Inari-taisha|Fusimi Inari-szentély|Kiotó|Ázsiában van, szigeteken.|Ezernyi narancssárga kapu egy hegyoldalon.|A szusi és a cseresznyevirág-ünnep hazája.|
+KR|Gyeongbokgung|Kjongbokkung palota|Szöul|Ázsiában van, egy félszigeten.|K-pop, kimcsi és szamszung.|Az északi szomszédjával máig nem kötött békét.|
+KH|Angkor_Wat|Angkor Vat|Sziem Reap|Délkelet-Ázsiában van.|A világ legnagyobb vallási épületegyüttese, a zászlón is rajta van.|Thaiföld és Vietnám között fekszik.|
+TH|Wat_Arun|Vat Arun|Bangkok|Délkelet-Ázsiában van.|Buddhista templomok, elefántok, pad thai.|Az egyetlen ország a térségben, amely sosem volt gyarmat.|
+VN|Ha_Long_Bay|Ha Long-öböl|Quang Ninh|Délkelet-Ázsiában van.|Mészkőszigetek ezrei egy öbölben.|Hosszú, S alakú ország, a pho leves hazája.|
+ID|Borobudur|Borobudur|Jáva|Délkelet-Ázsiában van, szigeteken.|A világ legnagyobb buddhista temploma.|A világ legnagyobb szigetországa.|
+MY|Petronas_Towers|Petronas-ikertornyok|Kuala Lumpur|Délkelet-Ázsiában van.|Valaha a világ legmagasabb ikertornyai.|Az ország egyik fele egy félszigeten, a másik Borneó szigetén fekszik.|
+SG|Marina_Bay_Sands|Marina Bay Sands|Szingapúr|Délkelet-Ázsiában van, egy szigeten.|Három torony, tetején egy hajó alakú medence.|Városállam a Maláj-félsziget csücskénél.|Marina_Bay_Sands_(I).jpg
+MM|Shwedagon_Pagoda|Shwedagon-pagoda|Rangun|Délkelet-Ázsiában van.|Aranyozott buddhista sztúpa.|Korábbi neve Burma volt.|Shwedagon_Pagoda_2017.jpg
+LK|Sigiriya|Szigirija|Központi tartomány|Dél-Ázsiában van, egy szigeten.|Palotarom egy óriási szikla tetején.|A szigetország a teájáról híres, India déli csücskénél.|Sigiriya_(141688197).jpeg
+UZ|Registan|Regisztán|Szamarkand|Közép-Ázsiában van.|Kék mozaikos medreszék a Selyemút egyik központjában.|Két országon keresztül jut el a tengerig.|RegistanSquare_Samarkand.jpg
+IR|Naqsh-e_Jahan_Square|Naqs-e Dzsahán tér|Iszfahán|Ázsiában van, a Közel-Keleten.|Óriási tér kék mecsetekkel; a perzsaszőnyeg hazája.|Az ország régi neve Perzsia.|Naqsh-i_Jahan_Square,_Jan._2018.jpg
+AU|Sydney_Opera_House|Sydneyi Operaház|Sydney|Óceániában van.|Kenguruk, koalák és fordított évszakok.|Önálló földrész egyben ország is.|Sydney_opera_house_side_view.jpg
+AU|Uluru|Uluru|Északi terület|Óceániában van, a sivatag közepén.|Vörös homokkő monolit, az őslakosok szent helye.|Önálló földrész egyben ország is.|ULURU.jpg
+NZ|Milford_Sound|Milford Sound|Southland|Óceániában van, szigeteken.|Itt forgatták A Gyűrűk Urát.|A kivi madár és a rögbi hazája.|Milford_Sound_(New_Zealand).JPG
+US|Statue_of_Liberty|Szabadság-szobor|New York|Észak-Amerikában van.|Franciaország ajándéka egy kikötőváros bejáratánál.|Az ország zászlaján 50 csillag van.|Front_view_of_Statue_of_Liberty_(cropped).jpg
+US|Golden_Gate_Bridge|Golden Gate híd|San Francisco|Észak-Amerikában van.|Vörös függőhíd a ködös öböl felett.|Az ország zászlaján 50 csillag van.|Golden_Gate_Bridge_as_seen_from_Battery_East.jpg
+US|Grand_Canyon|Grand Canyon|Arizona|Észak-Amerikában van.|Egy folyó vájta több mint másfél kilométer mély kanyon.|Az ország zászlaján 50 csillag van.|Canyon_River_Tree_(165872763).jpeg
+CA|CN_Tower|CN Tower|Toronto|Észak-Amerikában van.|Juharszirup, jéghoki, két hivatalos nyelv.|A világ második legnagyobb területű országa.|
+CA|Moraine_Lake|Moraine-tó|Banff Nemzeti Park|Észak-Amerikában van, a Sziklás-hegységben.|Juharszirup, jéghoki, két hivatalos nyelv.|A világ második legnagyobb területű országa.|Moraine_Lake_17092005.jpg
+MX|Chichen_Itza|Chichén Itzá|Yucatán|Észak-Amerikában van.|Maja lépcsős piramis.|A tacó és a tequila hazája.|Chichen_Itza_3.jpg
+PE|Machu_Picchu|Machu Picchu|Cuzco|Dél-Amerikában van, az Andokban.|Inka város a felhők között.|A láma és az alpaka hazája, a Csendes-óceán partján.|Machu_Picchu,_2023_(012).jpg
+BR|Christ_the_Redeemer_(statue)|Megváltó Krisztus-szobor|Rio de Janeiro|Dél-Amerikában van.|Karnevál, szamba és futball.|Dél-Amerika legnagyobb országa, portugálul beszélnek.|Christ_the_Redeemer_-_Cristo_Redentor.jpg
+AR|Perito_Moreno_Glacier|Perito Moreno-gleccser|Patagónia|Dél-Amerikában van.|Tangó, steak és Messi.|A fővárosa Buenos Aires.|Perito_Moreno_Glacier_2023.jpg
+CL|Moai|Moai-szobrok|Húsvét-sziget|Dél-Amerikához tartozó szigeten van.|Óriási kőfejek egy távoli szigeten.|Az ország nagyon hosszú és keskeny, a Csendes-óceán partján.|AhuTongariki.JPG
+BO|Salar_de_Uyuni|Uyuni-sósivatag|Potosí|Dél-Amerikában van, az Andokban.|A világ legnagyobb sósivataga, esőben tükörré válik.|Tengerparttal nem rendelkező ország; egyik fővárosa a világ legmagasabban fekvője.|Salar_Uyuni_au01.jpg`;
+const BENJI_PLACES = BENJI_PLACES_RAW.split('\n').map(l => { const [c, title, name, city, h1, h2, h3, file] = l.split('|'); return { c, title, name, city, hints: [h1, h2, h3], file: file || '' }; });
+const BENJI_PLACES_BY_ISO = {};
+BENJI_PLACES.forEach((pl, i) => { (BENJI_PLACES_BY_ISO[pl.c] = BENJI_PLACES_BY_ISO[pl.c] || []).push(i); });
+// A tippek a kérdés idejének 25 / 50 / 75%-ánál jönnek elő (előtte csak a kép látszik).
+const benjiHintsShown = (frac) => Math.max(0, Math.min(3, Math.floor(frac * 4 + 1e-9)));
+const BENJI_FREE_LIC = /^(CC BY(-SA)? [0-9.]+|CC0|Public domain|PD)/i;
+const BENJI_NOT_PHOTO = /logo|map|flag|coat|arms|locator|icon|diagram|plan|seal|emblem|symbol|signature|banner|commons-|wikipedia|svg/i;
+const _benjiImg = {};   // cikk → Promise<{ src, credit } | null>
+async function benjiApi(host, params) {
+  const u = 'https://' + host + '/w/api.php?' + new URLSearchParams({ ...params, format:'json', origin:'*' }).toString();
+  const r = await fetch(u); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json();
+}
+function benjiPlaceImage(pl) {
+  if (!pl) return Promise.resolve(null);
+  if (_benjiImg[pl.title]) return _benjiImg[pl.title];
+  const job = (async () => {
+    // A megadott Commons-fájl jön először; ha az nem használható (törölték, nem szabad
+    // licencű), a cikk képei közül választunk.
+    let names = [];
+    {
+      let d = {};
+      try { d = await benjiApi('en.wikipedia.org', { action:'query', titles: pl.title.replace(/_/g, ' '), prop:'pageimages|images', piprop:'name', imlimit:'60', redirects:'1' }); } catch (e) { if (!pl.file) throw e; }
+      const pg = Object.values((d.query && d.query.pages) || {})[0] || {};
+      const list = [pg.pageimage ? 'File:' + pg.pageimage : null].concat((pg.images || []).map(x => x.title)).filter(Boolean)
+        .map(t => t.replace(/^File:/, '').replace(/ /g, '_'))
+        .filter((t, i, a) => a.indexOf(t) === i && /\.jpe?g$/i.test(t) && !BENJI_NOT_PHOTO.test(t));
+      // A Wikipédia a cikk képeit ÁBÉCÉRENDBEN adja (nem a cikkbeli sorrendben): ha a fő kép
+      // nem használható (logó), azt a fotót választjuk, amelynek a nevében a helyszín neve van.
+      const words = benjiNorm(pl.title).split(/[^a-z0-9]+/).filter(w => w.length > 2 && !/^(the|and|of|de|la|del)$/.test(w));
+      const score = (n) => { const x = benjiNorm(n); return words.filter(w => x.includes(w)).length; };
+      const main = pg.pageimage ? pg.pageimage.replace(/ /g, '_') : null;
+      names = list.map((n, i) => ({ n, i, s: n === main ? 99 : score(n) })).sort((x, y) => (y.s - x.s) || (x.i - y.i)).map(x => x.n).slice(0, 6);
+    }
+    if (pl.file) names = [pl.file].concat(names.filter(n => n !== pl.file)).slice(0, 7);
+    if (!names.length) return null;
+    const d2 = await benjiApi('commons.wikimedia.org', { action:'query', titles: names.map(n => 'File:' + n).join('|'), prop:'imageinfo', iiprop:'url|size|mime|extmetadata', iiurlwidth:'960' });
+    const pages = Object.values((d2.query && d2.query.pages) || {});
+    const norm = {}; ((d2.query && d2.query.normalized) || []).forEach(x => { norm[x.to] = x.from; });
+    const byName = {}; pages.forEach(pg => { if (pg.imageinfo) byName[(norm[pg.title] || pg.title).replace(/^File:/, '').replace(/ /g, '_')] = pg.imageinfo[0]; });
+    for (const n of names) {
+      const ii = byName[n]; if (!ii) continue;
+      const em = ii.extmetadata || {};
+      const lic = ((em.LicenseShortName || {}).value || '').trim();
+      if (ii.mime !== 'image/jpeg' || !BENJI_FREE_LIC.test(lic) || (ii.width || 0) < 500) continue;
+      const artist = String((em.Artist || {}).value || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim().slice(0, 48);
+      return { src: ii.thumburl || ii.url, credit: (artist || 'ismeretlen') + ' · ' + lic };
+    }
+    return null;
+  })().catch(() => { delete _benjiImg[pl.title]; return null; });
+  _benjiImg[pl.title] = job;
+  return job;
+}
+// A következő kérdés képét előre feloldjuk és letöltjük.
+function benjiPreload(q) {
+  if (!q || q.t !== 'photo' || !BENJI_PLACES[q.p]) return;
+  benjiPlaceImage(BENJI_PLACES[q.p]).then(r => { if (r) { const im = new Image(); im.src = r.src; } });
+}
 // Pénznem: ISO|valutakód|rövid név (a válasz-gombon)|teljes név (a megfejtésben).
 // A rövid név a „család" (dollár, frank, euró…): a válaszlehetőségek ebben KÜLÖNBÖZNEK,
 // különben a „kanadai dollár" a nevével kiadná magát.
@@ -65258,9 +65389,10 @@ function benjiEligible(c, t) {
   if (t === 'pop') return !benjiPopNear(c.pop);
   if (t === 'shape') return BENJI_SHAPE_IDS.has(c.id);
   if (t === 'cur') return !benjiCurGiveaway(c);
+  if (t === 'photo') return !!BENJI_PLACES_BY_ISO[c.id];
   return true;
 }
-const BENJI_DEFAULTS = { regions: ['eu','as','af','am','oc'], types: ['cap','flag','pop','shape','cur'], fame: 2, level: 'mid', count: 10, secs: 20, help: true };
+const BENJI_DEFAULTS = { regions: ['eu','as','af','am','oc'], types: ['cap','flag','pop','shape','cur','photo'], fame: 2, level: 'mid', count: 10, secs: 20, help: true };
 function benjiCfgOf(meta) {
   const c = (meta && meta.benjiConfig) || {};
   const pick = (arr, all) => (Array.isArray(arr) && arr.filter(x => all.includes(x)).length) ? arr.filter(x => all.includes(x)) : all;
@@ -65336,6 +65468,7 @@ function benjiBuildQuestions(cfg, rnd) {
       a = all.indexOf(c);
     }
     used.add(c.id);
+    if (t === 'photo') { const pl = BENJI_PLACES_BY_ISO[c.id]; qs.push({ t, c: c.id, o, a, p: pl[Math.floor(rnd() * pl.length)] }); continue; }
     qs.push(sl ? { t, c: c.id, o, a, sl: 1 } : { t, c: c.id, o, a });
   }
   return qs;
@@ -65383,10 +65516,47 @@ function BenjiShape({ id, size = 180 }) {
   );
 }
 // A kérdés „lapja": a host nagyban, a telefon kicsiben rajzolja — EGY komponens.
-function BenjiQuestionCard({ q, big }) {
+function BenjiPhoto({ pl, big }) {
+  const [img, setImg] = React.useState(undefined);   // undefined = tölt, null = nincs
+  const [bad, setBad] = React.useState(false);
+  React.useEffect(() => {
+    let live = true; setImg(undefined); setBad(false);
+    benjiPlaceImage(pl).then(r => { if (live) setImg(r || null); });
+    return () => { live = false; };
+  }, [pl.title]);
+  const fail = img === null || bad;
+  return (
+    <div style={{ width:'100%' }}>
+      <div data-benji-photobox={img === undefined ? 'loading' : fail ? 'fail' : 'ok'} style={{ width:'100%', height: big ? 300 : 200, borderRadius:14, overflow:'hidden', background:'#1B2230', display:'grid', placeItems:'center' }}>
+        {fail ? <span style={{ padding:'0 16px', textAlign:'center', fontFamily:T.font, fontWeight:800, fontSize:14, color:'#fffb' }}>📷 A kép nem töltődött be — a tippekből is kitalálható</span>
+          : img ? <img data-benji-photo={pl.title} src={img.src} alt="" onError={() => setBad(true)} style={{ width:'100%', height:'100%', objectFit:'contain', display:'block' }} />
+          : <span style={{ fontFamily:T.font, fontWeight:800, fontSize:14, color:'#fff9' }}>📷 Kép betöltése…</span>}
+      </div>
+      {img && !fail && <div data-benji-credit style={{ fontFamily:T.font, fontSize:10, color:T.inkMute, marginTop:3, textAlign:'right', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>Fotó: {img.credit} · Wikimedia Commons</div>}
+    </div>
+  );
+}
+function BenjiHints({ pl, n, big }) {
+  return (
+    <div data-benji-hints={n} style={{ width:'100%', display:'flex', flexDirection:'column', gap:6 }}>
+      {pl.hints.map((h, i) => i < n ? (
+        <div key={i} data-benji-hint={i} style={{ display:'flex', gap:8, alignItems:'flex-start', padding: big ? '8px 12px' : '7px 10px', borderRadius:12, background:'#FFF4D6', fontFamily:T.font, fontWeight:700, fontSize: big ? 15.5 : 13.5, color:'#5A4310', lineHeight:1.3 }}>
+          <span style={{ flexShrink:0 }}>💡</span><span><b>{i + 1}. tipp:</b> {h}</span>
+        </div>
+      ) : (
+        <div key={i} style={{ padding: big ? '8px 12px' : '7px 10px', borderRadius:12, border:`1.5px dashed ${T.inkMute}55`, fontFamily:T.font, fontWeight:700, fontSize: big ? 14 : 12.5, color:T.inkMute }}>
+          {i + 1}. tipp — hamarosan…
+        </div>
+      ))}
+    </div>
+  );
+}
+function BenjiQuestionCard({ q, big, hints }) {
   const c = BENJI_BY_ID[q.c] || {};
   const tp = BENJI_TYPE[q.t] || {};
-  const visual = q.t === 'flag' ? <BenjiFlag id={q.c} h={big ? 150 : 96} />
+  const pl = q.t === 'photo' ? BENJI_PLACES[q.p] : null;
+  const visual = pl ? <BenjiPhoto pl={pl} big={big} />
+    : q.t === 'flag' ? <BenjiFlag id={q.c} h={big ? 150 : 96} />
     : q.t === 'shape' ? <BenjiShape id={q.c} size={big ? 220 : 150} />
     : <div style={{ fontFamily:T.font, fontWeight:900, fontSize: big ? 34 : 24, color:T.ink, textAlign:'center', lineHeight:1.15 }}>{c.name}</div>;
   return (
@@ -65396,6 +65566,7 @@ function BenjiQuestionCard({ q, big }) {
       </div>
       {visual}
       <div style={{ fontFamily:T.font, fontWeight:800, fontSize: big ? 17 : 14.5, color:T.inkSoft, textAlign:'center' }}>{tp.q}</div>
+      {pl && <BenjiHints pl={pl} n={hints || 0} big={big} />}
     </div>
   );
 }
@@ -65458,11 +65629,13 @@ function BenjiAnswerCard({ q, big }) {
   let line;
   if (q.t === 'cap') line = <React.Fragment>{c.name} fővárosa: {strong(c.cap)}</React.Fragment>;
   else if (q.t === 'pop') line = <React.Fragment>{c.name} lakossága: kb. {strong(benjiFmtPop(c.pop))}</React.Fragment>;
+  else if (q.t === 'photo') line = <React.Fragment>A kép helye: {strong((BENJI_PLACES[q.p] || {}).name)}</React.Fragment>;
   else if (q.t === 'cur') line = <React.Fragment>{c.name} pénzneme: {strong((BENJI_CUR[c.id] || {}).full)}</React.Fragment>;
   else if (q.t === 'flag') line = <React.Fragment>Ez {strong(c.name)} zászlaja</React.Fragment>;
   else line = <React.Fragment>Ez {strong(c.name)} körvonala</React.Fragment>;
   const sub = q.t === 'pop' && q.sl ? (c.cap ? 'Főváros: ' + c.cap : null)
     : q.t === 'pop' ? 'Sáv: ' + BENJI_POP_BANDS[q.a] + (c.cap ? ' · Főváros: ' + c.cap : '')
+    : q.t === 'photo' ? ((BENJI_PLACES[q.p] || {}).city || '') + ', ' + c.name
     : q.t === 'cur' ? 'Kód: ' + ((BENJI_CUR[c.id] || {}).code || '') + (c.cap ? ' · Főváros: ' + c.cap : '')
     : q.t !== 'cap' && c.cap ? 'Főváros: ' + c.cap : null;
   return (
@@ -65624,6 +65797,7 @@ function BenjiGame({ players, roomCode, gameIdx, gameMeta, onAdvance, onResult, 
   }, [phase, qi]);
   const totalMs = st ? st.secs * 1000 * benjiSpeed() : 0;
   const leftMs = st && phase === 'q' ? Math.max(0, st.qAt + totalMs - now) : 0;
+  React.useEffect(() => { if (st && st.qs) { benjiPreload(st.qs[qi]); benjiPreload(st.qs[qi + 1]); } }, [qi, st && st.qs && st.qs.length]);
 
   function reveal() {
     if (!st || st.phase !== 'q' || bookedRef.current === qi) return;
@@ -65777,7 +65951,7 @@ function BenjiGame({ players, roomCode, gameIdx, gameMeta, onAdvance, onResult, 
         )}
       </div>
       {!inReveal && <BohTimer variant="bar" total={st.secs} left={leftMs / 1000 / benjiSpeed()} label="Idő" style={{ width:'100%' }} />}
-      <BenjiQuestionCard q={q} big />
+      <BenjiQuestionCard q={q} big hints={inReveal ? 3 : benjiHintsShown(totalMs ? 1 - leftMs / totalMs : 0)} />
       {inReveal && <BenjiAnswerCard q={q} big />}
       <div style={{ width:'100%', display:'grid', gridTemplateColumns:'repeat(auto-fit, minmax(240px, 1fr))', gap:10 }}>
         {q.o.map((_, i) => {
@@ -65870,6 +66044,7 @@ function BenjiObserverView({ room, code, observerName, fixedId, onLeave }) {
   React.useEffect(() => { if (phase !== 'q') return; const iv = setInterval(() => setNow(Date.now()), 250); return () => clearInterval(iv); }, [phase, qi]);
   const total = st ? st.secs * 1000 * benjiSpeed() : 0;
   const left = phase === 'q' ? Math.max(0, (seenRef.current[qi] || now) + total - now) : 0;
+  React.useEffect(() => { if (st && st.qs) { benjiPreload(st.qs[qi]); benjiPreload(st.qs[qi + 1]); } }, [qi, st && st.qs && st.qs.length]);
   const send = (a, h) => {
     if (!me) return;
     setMine(m => ({ ...m, [qi]: { qi, a, h } }));
@@ -65937,7 +66112,7 @@ function BenjiObserverView({ room, code, observerName, fixedId, onLeave }) {
         <span>KÉRDÉS {qi + 1} / {st.qs.length}</span>
       </div>
       {!inReveal && <BohTimer variant="bar" total={st.secs} left={left / 1000 / benjiSpeed()} label="Idő" style={{ width:'100%' }} />}
-      <BenjiQuestionCard q={q} />
+      <BenjiQuestionCard q={q} hints={inReveal ? 3 : benjiHintsShown(total ? 1 - left / total : 0)} />
       {inReveal && <BenjiAnswerCard q={q} />}
       {!isIn && <div style={{ fontFamily:T.font, fontSize:13.5, color:T.inkSoft, textAlign:'center' }}>A következő kérdéstől játszol.</div>}
       <div style={{ width:'100%', display:'flex', flexDirection:'column', gap:8 }}>

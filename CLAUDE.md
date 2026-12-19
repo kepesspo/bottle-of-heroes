@@ -5008,3 +5008,22 @@ kell keresni, nem a host konténerében. A levett (DOM-ból kivett) React-gyöke
 futnak: egy későbbi blokk saját `onLiveDrinkUpdate`-tömböt kapjon.
 Teszt: `benji_test.js` 4b. blokk (ár-tábla, generátor, szobás csúszkás kör két telefonnal, offline
 csúszka) és 5. blokk (a „Népesség-kérdés" sor).
+
+## Benji kedvence: új kérdéstípus — „Hol készült a kép?" (v10.504)
+`BENJI_TYPES` hatodik tagja: **`photo`** (📷, „Melyik országban készült a kép?"), az alapértelmezett
+típusok között. A válaszok országok (mint a zászlónál), a Nehezítés ugyanúgy válogat.
+- **Adat:** `benji_places.txt` → beágyazva `BENJI_PLACES_RAW` (69 helyszín, 54 ország):
+  `ISO|angol Wikipédia-cikk|helyszín|város|tipp1|tipp2|tipp3|Commons-fájl (opcionális)`. Egy országnak
+  több helyszíne is lehet, a kérdés a helyszín indexét viszi (`q.p`). ⚠️ A tipp nem nevezheti meg
+  az országot (a teszt a név tövére szűr).
+- **⚠️ A kép JÁTÉK KÖZBEN töltődik a Wikimediáról** (`benjiPlaceImage`, minden eszköz maga, `origin=*`):
+  előbb a megadott Commons-fájl, aztán a cikk képei — csak **JPEG, szabad licenc** (`BENJI_FREE_LIC`),
+  ≥ 500 px, a logó / térkép / címer / zászló kimarad (`BENJI_NOT_PHOTO`), és a helyszín nevét viselő
+  fotó kerül előre (a Wikipédia ábécérendben adja a cikk képeit). A kép alatt a fotós + licenc.
+  A következő kérdés képe előre töltődik (`benjiPreload`). **Ha nem jön kép** (nincs net, 429): üzenet,
+  és a tippekből is kitalálható.
+- **Fokozatos tippek:** a kérdés idejének 25 / 50 / 75%-ánál jön elő egy-egy (`benjiHintsShown`) —
+  a host a saját órája, a telefon a SAJÁT órája szerint; felfedéskor mind a 3 + „A kép helye: …".
+- A képeket az app nem tárolja (a repóban nincs fotó) — a fejlesztői környezetből a Wikimedia
+  rate-limitel, ezért a helyszínek fájlnevei nincsenek előre ellenőrizve; a futásidejű választó erre épül.
+Teszt: `benji_test.js` 3b. blokk (a Wikimediát a teszt szolgálja ki `page.route`-tal).

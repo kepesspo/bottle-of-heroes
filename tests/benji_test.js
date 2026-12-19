@@ -13,6 +13,7 @@
 //  4. offline (egy telefon, körbejár) és a beállító lap.
 const { chromium } = require('/opt/node22/lib/node_modules/playwright');
 const fs = require('fs');
+const path = require('path');
 const ROOT = '/home/user/bottle-of-heroes';
 const stub = fs.readFileSync(ROOT + '/tests/fbstub.js', 'utf8');
 let fail = 0;
@@ -318,6 +319,102 @@ const waitFor = async (p, fn, ms = 4000) => { const t0 = Date.now(); while (Date
   ok(adv && JSON.stringify(adv.pm) === '{"p1":1}' && JSON.stringify(adv.dm) === '{}', 'onAdvance: Kecsi partipont, kortyot NEM könyvel még egyszer', JSON.stringify(adv));
   ok(/Végeredmény/.test(await txt(p, '#__k')) && !!(await p.evaluate(() => document.querySelector('#__v [data-benji-board]'))), 'a telefonokon is a végeredmény');
   ok(JSON.stringify(s.drinks) === '{"p2":12}', 'a játék saját korty-táblája', JSON.stringify(s.drinks));
+
+  // ── 3b. „HOL KÉSZÜLT A KÉP?" (v10.504) ──
+  console.log('\n===== 3b. FOTO-KERDES =====');
+  const ph = await p.evaluate(() => {
+    const norm = x => String(x).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const bad = [];
+    BENJI_PLACES.forEach(pl => {
+      const c = BENJI_BY_ID[pl.c]; if (!c) { bad.push('ismeretlen ország ' + pl.c); return; }
+      if (pl.hints.length !== 3 || pl.hints.some(h => !h || h.length < 8)) bad.push('3 tipp kell: ' + pl.name);
+      // (Az „Amerikai Egyesült Államok" töve a földrész neve is — ott az „államok"-ot nézzük.)
+      const stem = pl.c === 'US' ? 'egyesult allam' : norm(c.name).slice(0, 5);
+      pl.hints.forEach(h => { if (norm(h).includes(stem)) bad.push('a tipp kiadja az országot: ' + pl.name + ' — ' + h); });
+      if (!pl.title || /\s/.test(pl.title)) bad.push('hibás cikkcím: ' + pl.name);
+      if (pl.file && !/\.jpe?g$/i.test(pl.file)) bad.push('nem JPEG fájl: ' + pl.file);
+    });
+    let n = 0;
+    for (const level of ['easy','mid','hard']) for (let k = 0; k < 6; k++)
+      benjiBuildQuestions(benjiCfgOf({ benjiConfig: { fame: 4, count: 80, level, types: ['photo'] } })).forEach(q => {
+        n++;
+        const pl = BENJI_PLACES[q.p];
+        if (!pl || pl.c !== q.c) bad.push('a kép nem a kérdezett országé: ' + q.c);
+        if (q.o.length !== 4 || new Set(q.o).size !== 4 || q.o[q.a] !== q.c) bad.push('rossz opciók ' + q.c);
+      });
+    const sched = [0, 0.24, 0.25, 0.49, 0.5, 0.75, 1].map(benjiHintsShown).join(',');
+    return { bad: bad.slice(0, 4), n, places: BENJI_PLACES.length, countries: Object.keys(BENJI_PLACES_BY_ISO).length, sched };
+  });
+  ok(ph.places >= 50 && ph.bad.length === 0, `${ph.places} helyszín (${ph.countries} ország), ${ph.n} fotó-kérdés mind szabályos — a tipp nem nevezi meg az országot`, ph.bad.join(' | '));
+
+  // A kép JÁTÉK KÖZBEN jön a Wikimediáról — itt a teszt szolgálja ki (nincs külső hálózat).
+  const IMG = fs.readFileSync(path.join(__dirname, '..', 'assets', 'benji_banner.png'));
+  const wikiLog = [];
+  await p.route(/^https:\/\/(en\.wikipedia|commons\.wikimedia)\.org\/w\/api\.php/, route => {
+    const u = new URL(route.request().url()); wikiLog.push(u.host + ' ' + (u.searchParams.get('titles') || ''));
+    const cors = { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' };
+    if (u.host === 'en.wikipedia.org') {
+      return route.fulfill({ status: 200, headers: cors, body: JSON.stringify({ query: { pages: { '1': { title: u.searchParams.get('titles'),
+        pageimage: 'Some_logo.svg', images: [{ title: 'File:Architect portrait.jpg' }, { title: 'File:Location map.jpg' }, { title: 'File:Nonfree photo.jpg' }, { title: 'File:Teszt hely good photo.jpg' }] } } } }) });
+    }
+    const titles = (u.searchParams.get('titles') || '').split('|');
+    const pages = {}; titles.forEach((t, i) => {
+      const nonfree = /Nonfree/.test(t);
+      pages[String(i + 1)] = { title: t.replace(/_/g, ' '), imageinfo: [{ mime: 'image/jpeg', width: 1600, height: 1000, thumburl: 'https://upload.wikimedia.org/test/' + i + '.jpg',
+        extmetadata: { LicenseShortName: { value: nonfree ? 'Fair use' : 'CC BY-SA 4.0' }, Artist: { value: '<a href="x">Teszt Fotós</a>' } } }] };
+    });
+    return route.fulfill({ status: 200, headers: cors, body: JSON.stringify({ query: { pages } }) });
+  });
+  await p.route(/^https:\/\/upload\.wikimedia\.org\//, route => route.fulfill({ status: 200, headers: { 'Content-Type': 'image/png' }, body: IMG }));
+  const pick = await p.evaluate(async () => {
+    const r1 = await benjiPlaceImage({ title: 'Teszt_hely', file: '' });                 // a cikk képei közül választ
+    const r2 = await benjiPlaceImage({ title: 'Teszt_hely2', file: 'Given_photo.jpg' }); // megadott fájl
+    return { r1, r2 };
+  });
+  ok(pick.r1 && pick.r1.credit === 'Teszt Fotós · CC BY-SA 4.0', 'a cikk képei közül a SZABAD licencű fotót választja (logó, térkép, nem szabad kimarad)', JSON.stringify(pick.r1));
+  ok(wikiLog.some(x => /commons/.test(x) && /good_photo/.test(x) && !/logo|map/i.test(x)), 'a logó és a térkép már a licenc-lekérdezés előtt kiesik', wikiLog.join(' || '));
+  ok(wikiLog.some(x => /commons/.test(x) && /^commons\.wikimedia\.org File:Teszt_hely_good_photo\.jpg/.test(x)), 'a helyszín nevét viselő fotó kerül előre (nem az ábécérendben első portré)', wikiLog.join(' || '));
+  ok(pick.r2 && /upload\.wikimedia\.org/.test(pick.r2.src), 'a megadott Commons-fájlt közvetlenül használja', JSON.stringify(pick.r2));
+  ok(ph.sched === '0,0,1,1,2,3,3', 'a tippek 25 / 50 / 75%-nál jönnek elő', ph.sched);
+
+  // Offline végigjátszás csak fotó-kérdéssel: a tippek az óra szerint jönnek elő.
+  await p.evaluate(({ pl }) => {
+    ['__host','__k','__v'].forEach(id => document.getElementById(id)?.remove());
+    window.__benjiSpeed = 0.25;   // 20 mp → 5 mp
+    const d = document.createElement('div'); d.id = '__ph'; d.style.cssText = 'position:absolute;left:0;top:0;width:402px;height:1100px;overflow:auto;z-index:9;background:#fff'; document.body.appendChild(d);
+    ReactDOM.createRoot(d).render(React.createElement(BenjiGame, { gameIdx: 7, players: pl.slice(0, 2), drinkMult: 1,
+      gameMeta: { benjiConfig: { count: 2, types: ['photo'], secs: 20 } }, onResult: () => {}, onAdvance: () => {}, onLiveDrinkUpdate: () => {} }));
+  }, { pl: PL });
+  await p.waitForTimeout(400);
+  await p.waitForTimeout(300);
+  const h0 = await p.evaluate(() => ({ n: document.querySelectorAll('#__ph [data-benji-hint]').length, img: document.querySelector('#__ph [data-benji-photo]')?.naturalWidth || 0,
+    credit: document.querySelector('#__ph [data-benji-credit]')?.textContent || '', soon: (document.querySelector('#__ph [data-benji-hints]')?.textContent.match(/hamarosan/g) || []).length }));
+  ok(h0.n === 0 && h0.soon === 3, 'a kérdés elején csak a kép látszik, a 3 tipp „hamarosan"', JSON.stringify(h0));
+  ok(h0.img > 100, 'a kép betöltődött (a Wikimediáról, itt a teszt kiszolgálójáról)', String(h0.img));
+  ok(/Fotó: .+ · Wikimedia Commons/.test(h0.credit), 'a kép alatt a fotós és a licenc', h0.credit);
+  await p.waitForTimeout(1000);
+  const h1 = await p.evaluate(() => document.querySelectorAll('#__ph [data-benji-hint]').length);
+  ok(h1 === 1, 'negyed időnél előjön az 1. tipp', String(h1));
+  await p.waitForTimeout(2600);
+  const h3 = await p.evaluate(() => document.querySelectorAll('#__ph [data-benji-hint]').length);
+  ok(h3 === 3, 'háromnegyed időnél mind a 3 tipp kint van', String(h3));
+  await p.waitForTimeout(1800);
+  const rv = await p.evaluate(() => ({ ans: document.querySelector('#__ph [data-benji-answer-line]')?.textContent || '', n: document.querySelectorAll('#__ph [data-benji-hint]').length }));
+  ok(/A kép helye: /.test(rv.ans) && rv.n === 3, 'felfedéskor: „A kép helye: …" és mind a 3 tipp', JSON.stringify(rv));
+  await p.evaluate(() => { document.getElementById('__ph')?.remove(); window.__benjiSpeed = 0.25; });
+  // Ha a Wikimedia nem érhető el: üzenet, a tippek ugyanúgy jönnek.
+  await p.unroute(/^https:\/\/(en\.wikipedia|commons\.wikimedia)\.org\/w\/api\.php/);
+  await p.route(/^https:\/\/(en\.wikipedia|commons\.wikimedia)\.org\/w\/api\.php/, route => route.fulfill({ status: 503, body: '' }));
+  const failBox = await p.evaluate(async () => {
+    Object.keys(_benjiImg).forEach(k => delete _benjiImg[k]);
+    const d = document.createElement('div'); document.body.appendChild(d);
+    const pl = BENJI_PLACES.find(x => !x.file && x.title !== 'Teszt_hely');
+    ReactDOM.createRoot(d).render(React.createElement(BenjiQuestionCard, { q: { t:'photo', c: pl.c, o: [pl.c,'HU','AT','DE'], a: 0, p: BENJI_PLACES.indexOf(pl) }, hints: 2 }));
+    await new Promise(r => setTimeout(r, 900));
+    const t = d.textContent; const st = d.querySelector('[data-benji-photobox]')?.getAttribute('data-benji-photobox'); const n = d.querySelectorAll('[data-benji-hint]').length; d.remove(); return { t, st, n };
+  });
+  ok(failBox.st === 'fail' && /tippekből is kitalálható/.test(failBox.t) && failBox.n === 2, 'betölthetetlen képnél üzenet, a tippek maradnak', JSON.stringify(failBox));
+
 
   // ── 4. OFFLINE ──
   console.log('\n===== 4. OFFLINE =====');
