@@ -45,7 +45,7 @@ const drawOnce = async p => { await p.evaluate(() => document.querySelector('[da
   ok(!hdr.gear, 'nincs többé fogaskerék');
   await p.evaluate(() => document.querySelector('[data-home-tools]').click()); await p.waitForTimeout(600);
   let t = await p.evaluate(() => document.body.innerText);
-  ok(/Kiegészítők/.test(t) && /Betűsorsoló/.test(t), 'a lap a Kiegészítőket listázza');
+  ok(/Kiegészítők/.test(t) && /Ország-Város/.test(t) && !(await p.evaluate(() => !!document.querySelector('[data-tool-open="letter"]'))), 'a lap a Kiegészítőket listázza (Ország-Város; a régi különálló Betűsorsoló nincs)');
   ok(!/Splash screen|Hangeffektek/.test(t), 'a régi Beállítások tartalma (Splash, Hangeffektek) nincs ott');
   ok(!/envTop=/.test(t), 'éles DB-n a safe-area diagnosztika rejtve');
   {
@@ -55,13 +55,13 @@ const drawOnce = async p => { await p.evaluate(() => document.querySelector('[da
     await q.close();
   }
 
-  console.log('\n===== 2. BETŰSORSOLÓ MEGNYITÁSA =====');
-  await p.evaluate(() => document.querySelector('[data-tool-open="letter"]').click()); await p.waitForTimeout(400);
-  ok(await p.evaluate(() => document.querySelector('[data-game-tools]').getAttribute('data-game-tools') === 'letter'), 'megnyílt a Betűsorsoló');
+  console.log('\n===== 2. ORSZÁG-VÁROS → BETŰ FÜL =====');
+  await p.evaluate(() => document.querySelector('[data-tool-open="ovfj"]').click()); await p.waitForTimeout(400);
+  ok(await p.evaluate(() => document.querySelector('[data-game-tools]').getAttribute('data-game-tools') === 'ovfj' && document.querySelector('[data-ovfj-tool]').getAttribute('data-ovfj-tool') === 'letter'), 'megnyílt az Ország-Város, a Betű füllel');
   ok(await face(p) === '?' && /Sorsolás/.test(await drawLabel(p)), 'kezdetben „?" és „Sorsolás"');
   await p.evaluate(() => document.querySelector('[data-tool-back]').click()); await p.waitForTimeout(300);
   ok(await p.evaluate(() => document.querySelector('[data-game-tools]').getAttribute('data-game-tools') === 'list'), 'a vissza a listára visz');
-  await p.evaluate(() => document.querySelector('[data-tool-open="letter"]').click()); await p.waitForTimeout(300);
+  await p.evaluate(() => document.querySelector('[data-tool-open="ovfj"]').click()); await p.waitForTimeout(300);
 
   console.log('\n===== 3. SORSOLÁS =====');
   const f1 = await drawOnce(p);

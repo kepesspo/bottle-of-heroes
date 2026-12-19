@@ -4839,3 +4839,25 @@ amaretto + vodka + tejszín, JÉG NÉLKÜL: előre hűtött hozzávalók, fagyas
 A bor lekerült az itallapról; az első szekció neve „Pezsgő & bor" → **„Pezsgő"** (egy tétel: Pezsgő).
 Az alkoholmentes pezsgő marad az Alkoholmentes szekcióban. Az alapétlap így 3 fogás + 6 ital
 (`winter_test` 1. blokk). Egy MENTETT `config/winterMenu` ezt is felülírja.
+
+## Kiegészítők: „Ország-Város" — Betű + Szó-ellenőrző (v10.496)
+A Kiegészítők régi **Betűsorsoló** eszköze (`id:'letter'`) helyén az **Ország-Város** (`id:'ovfj'`,
+`OvfjTool`) áll, két füllel (`data-ovfj-tab`):
+- **Betű** — a változatlan `LetterDrawTool` (két új prop: `onLetter` a húzott betűt adja át,
+  `onGoWord` a „Szó ellenőrzése X betűvel ›" link). Mindkét fül a DOM-ban marad (`display:none`),
+  hogy fülváltáskor ne vesszen el a kihúzottak sora.
+- **Szó-ellenőrző** (`OvfjWordCheck`) — betű (A–Z sáv, a húzott betű előválasztva), kategória
+  (`OVFJ_CATS`, `boh_ovfj_cat`), a szó **beírva vagy bemondva** (Web Speech API, `hu-HU`; a
+  mikrofon csak ott jelenik meg, ahol a böngésző tudja). Két lépésben ellenőriz:
+  1. **kezdőbetű** — UGYANAZ a szabály, mint a játékban (`ovfjLetterOk`: ékezetes pár kétirányú,
+     digráf egyirányú). Hiba → „Nem ér" + ok (`ovfjLetterReason`), és nincs hálózati kérés;
+  2. **létezik-e + kategória** — a magyar Wikipédiából (`ovfjWikiLookup`: szócikk + első két
+     mondat, átirányítással; neveknél az egyértelműsítő lap után a „(keresztnév)" alakot is
+     kérdezi). A kategóriát kulcsszó dönti el a kivonatban (`OVFJ_CAT_HINTS`; a Tárgynál nincs
+     ilyen, ott a szócikk elég).
+- **⚠️ Négy kimenet, és a Wikipédia SOSEM mond „Nem ér"-t:** `ok` Érvényes · `warn` Talán (nincs
+  szócikk / más kategória / többértelmű — „döntsétek el") · `bad` Nem ér (CSAK a kezdőbetű) ·
+  `net` Kezdőbetű rendben (nincs internet). Egy hiányzó szócikk nem bizonyítja, hogy a szó rossz.
+Teszt: `node tests/ovfj_tool_test.js` (a Wikipédiát a teszt szolgálja ki `page.route`-tal, a
+mikrofont egy hamis `SpeechRecognition`). Igazítva: `gametools_test` (`data-tool-open="ovfj"`).
+
