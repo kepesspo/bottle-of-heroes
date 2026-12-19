@@ -5073,3 +5073,15 @@ Bejelentés: Androidon a játékos nem látta a képet, csak a szöveg/válaszok
 - A lobby-init a `benjiReady`-t is nullázza.
 Teszt: `benji_test.js` 3c. blokk (1/2 kész → vár, se kérdés, se óra; a második jelzésre indul; a 960-as
 bélyeg 404 → a telefon az 500-ast rajzolja).
+
+## Benji kedvence: 3-2-1 minden kérdés előtt + a host-játékos órája a hostéval egyezik (v10.508)
+- **3-2-1 visszaszámlálás** (`BenjiCountdown`) minden kérdés előtt, a hoston és a telefonokon is —
+  közben se kérdés, se óra, se válasz-gomb. A `qAt` a **jövőbe** mutat (`most + benjiCountMs()`, 3 mp),
+  és a `benjiState.cd`-ben a hossz is lemegy. Képes kérdésnél a betöltés (`prep`) UTÁN jön.
+  Teszt-fogódzó: `window.__benjiCountMs` (a `benji_test` alapból 0-ra állítja, a 4e. blokk 1500-zal méri).
+- **A telefon** a kérdés megérkezésétől + `cd`-től számol (`qStart`); a válaszidő (`ms`, gyors mód) is ettől.
+- **⚠️ A host saját játékos-nézete (`fixedId`) a host `qAt`-jából számol**, nem a megérkezéstől: a
+  nézet csak az átváltáskor mountol, és addig a régi `seenRef` az átváltás pillanatát vette kezdetnek —
+  a host-játékosnak teljes idő járt, a többieknek már fogyott. Ugyanaz az eszköz, tehát a `qAt` pontos.
+Teszt: `benji_test.js` 4e. blokk (3 → 2 → 1, utána a kérdés; a host 1,5 mp után átvált → az órája
+ugyanott tart).

@@ -62,6 +62,7 @@ const waitFor = async (p, fn, ms = 4000) => { const t0 = Date.now(); while (Date
   await p.route('**://**', r => r.request().url().startsWith('file://') ? r.continue() : r.abort());
   await p.addInitScript(stub);
   await p.addInitScript(`try{localStorage.setItem('boh_onboarded','1');localStorage.setItem('boh_splash','0');}catch(e){}`);
+  await p.addInitScript(`window.__benjiCountMs = 0;`);   // a 3-2-1 külön blokkban (4e) van tesztelve
   await p.goto('file://' + ROOT + '/index.html', { waitUntil: 'domcontentloaded' });
   await p.waitForTimeout(3200);
 
@@ -695,6 +696,57 @@ const waitFor = async (p, fn, ms = 4000) => { const t0 = Date.now(); while (Date
   await p.waitForTimeout(LAG + 200);
   ok(/csúszka állását vettük/.test(await txt(p, '#__k4 [data-benji-myres]')), 'Kecsi telefonja kiírja: a csúszka állását vettük');
   await p.evaluate(() => ['__h4','__k4','__v4'].forEach(id => document.getElementById(id)?.remove()));
+
+
+  // ── 4e. 3-2-1 + A HOST-JÁTÉKOS ÓRÁJA (v10.508) ──
+  console.log('\n===== 4e. VISSZASZAMLALAS + HOST-JATEKOS =====');
+  const CODE6 = '880077';
+  await p.evaluate(({ pl, code, lag }) => {
+    window.__benjiSpeed = 0.25; window.__benjiCountMs = 1500;
+    window.__fbStore['rooms'][code] = { code, players: pl, gameIdx: 0, selectedGames: ['benji'] };
+    window.__sw6 = null;
+    const mk = (id, top) => { const d = document.createElement('div'); d.id = id; d.style.cssText = `position:absolute;left:0;top:${top}px;width:402px;height:700px;overflow:auto;z-index:9;background:#fff`; document.body.appendChild(d); return d; };
+    function H() {
+      return React.createElement(BenjiGame, { gameIdx: 0, players: pl, roomCode: code, drinkMult: 1,
+        gameMeta: { benjiConfig: { count: 2, secs: 20, types: ['cap'], fame: 2 } }, onResult: () => {}, onAdvance: () => {}, onLiveDrinkUpdate: () => {},
+        onSetBuszSwitch: x => { window.__sw6 = x; }, onSetHideFooter: () => {} });
+    }
+    ReactDOM.createRoot(mk('__h6', 0)).render(React.createElement(H));
+    function W() {
+      const [room, setRoom] = React.useState(() => window.__fbStore['rooms'][code]);
+      React.useEffect(() => firebase.firestore().collection('rooms').doc(code).onSnapshot(s => { const d = s.data() || null; setTimeout(() => setRoom(d), lag); }), []);
+      return room ? React.createElement(BenjiObserverView, { code, room, observerName: null }) : null;
+    }
+    ReactDOM.createRoot(mk('__v6', 700)).render(React.createElement(W));
+  }, { pl: PL, code: CODE6, lag: LAG });
+  await p.waitForTimeout(800);
+  // A host játszik (Kecsi)
+  await p.evaluate(() => { const b = [...document.querySelectorAll('button')].find(y => !y.closest('#__v6') && y.textContent.trim() === 'KKecsi'); b && b.click(); });
+  await p.waitForTimeout(150);
+  await p.evaluate(() => { const b = [...document.querySelectorAll('button')].find(y => /Én vagyok: Kecsi/.test(y.textContent)); b && b.click(); });
+  await p.waitForTimeout(300);
+  await click(p, '#__v6 [data-benji-pick="p2"]');
+  await p.waitForTimeout(LAG + 500);
+  await click(p, '#__h6 [data-benji-start]');
+  await p.waitForTimeout(LAG + 120);
+  const cd1 = await p.evaluate(() => ({ h: document.querySelector('#__h6 [data-benji-countdown]')?.getAttribute('data-benji-countdown'), v: document.querySelector('#__v6 [data-benji-countdown]')?.getAttribute('data-benji-countdown'),
+    hOpt: !!document.querySelector('#__h6 [data-benji-opt]'), vOpt: !!document.querySelector('#__v6 [data-benji-opt]'), hTimer: !!document.querySelector('#__h6 [role="timer"]') }));
+  ok(cd1.h && cd1.v && !cd1.hOpt && !cd1.vOpt && !cd1.hTimer, 'a kérdés előtt 3-2-1 a hoston és a telefonon is — se kérdés, se óra', JSON.stringify(cd1));
+  const s6 = await p.evaluate(c => window.__fbStore['rooms'][c].benjiState, CODE6);
+  ok(s6.qAt - Date.now() > 300 && s6.cd === 1500, 'a qAt a jövőbe mutat (most + visszaszámlálás)', String(s6.qAt - Date.now()));
+  const seen = [];
+  for (let i = 0; i < 12; i++) { const n = await p.evaluate(() => document.querySelector('#__h6 [data-benji-countdown]')?.getAttribute('data-benji-countdown')); if (n && !seen.includes(n)) seen.push(n); await p.waitForTimeout(130); }
+  ok(seen.join(',') === '3,2,1' || seen.join(',') === '2,1', 'a szám 3 → 2 → 1', seen.join(','));
+  ok(await waitFor(p, async () => p.evaluate(() => !!document.querySelector('#__h6 [data-benji-opt]') && !!document.querySelector('#__v6 [data-benji-opt]'))), 'a visszaszámlálás után jön a kérdés');
+  // 1,5 mp-cel a kérdés indulása után a host átvált játékosra: az órája ugyanott tart, ahol a hosté
+  await p.waitForTimeout(1500);
+  const hostLeft = await p.evaluate(() => parseFloat((document.querySelector('#__h6 [role="timer"]')?.getAttribute('aria-label') || '').replace(/[^0-9.,]/g, '').replace(',', '.')));
+  await p.evaluate(() => window.__sw6 && window.__sw6.fn());
+  await p.waitForTimeout(150);
+  const plLeft = await p.evaluate(() => parseFloat((document.querySelector('#__h6 [role="timer"]')?.getAttribute('aria-label') || '').replace(/[^0-9.,]/g, '').replace(',', '.')));
+  const plPhone = await p.evaluate(() => !!document.querySelector('#__h6 [data-benji-phone]'));
+  ok(plPhone && !isNaN(plLeft) && plLeft < 16 && Math.abs(plLeft - hostLeft) <= 2, 'a host játékos-nézetében az óra a host órájával egyezik (nem az átváltáskor indul)', `host ${hostLeft} → játékos ${plLeft}`);
+  await p.evaluate(() => { window.__benjiCountMs = 0; ['__h6','__v6'].forEach(id => document.getElementById(id)?.remove()); });
 
   // ── 5. BEÁLLÍTÓ LAP ──
   console.log('\n===== 5. BEALLITASOK =====');

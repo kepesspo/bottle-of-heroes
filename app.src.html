@@ -35325,7 +35325,7 @@ window.bohFloat = function (el, text, color) {
 
 
 // ─── Theme (Polished · Mint) ───────────────────────────────────
-const APP_VERSION = 'v10.507';
+const APP_VERSION = 'v10.508';
 
 // ── Service Worker: cache az azonnali indításhoz (csak http/https alatt) ──
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
@@ -64988,6 +64988,25 @@ function benjiPreload(q) {
 }
 // Képes kérdésnél előbb 'prep' fázis jön: addig nem indul az óra, amíg mindenkinél be nem töltött a kép.
 const benjiPhaseFor = (q) => (q && q.t === 'photo') ? 'prep' : 'q';
+// Minden kérdés előtt 3-2-1: a `qAt` a JÖVŐBE mutat (most + 3 mp), az óra onnan indul.
+// Teszt-fogódzó: `window.__benjiCountMs` (pl. 0 = nincs visszaszámlálás).
+const benjiCountMs = () => (typeof window !== 'undefined' && typeof window.__benjiCountMs === 'number') ? window.__benjiCountMs : 3000;
+function BenjiCountdown({ msLeft, cd, q, big }) {
+  const step = (cd || 3000) / 3;
+  const n = Math.min(3, Math.max(1, Math.ceil(msLeft / step)));
+  const tp = (q && BENJI_TYPE[q.t]) || {};
+  return (
+    <div data-benji-countdown={n} style={{ width:'100%', background:T.surface, borderRadius:20, boxShadow:T.shadow, padding: big ? '34px 16px' : '26px 16px', display:'flex', flexDirection:'column', alignItems:'center', gap:12, boxSizing:'border-box' }}>
+      <div style={{ display:'inline-flex', alignItems:'center', gap:6, padding:'4px 12px', borderRadius:999, background:T.mintSoft, fontFamily:T.font, fontWeight:900, fontSize:12, color:T.mintDeep, letterSpacing:'0.06em', textTransform:'uppercase' }}>
+        <span>{tp.e}</span><span>{tp.l}</span>
+      </div>
+      <div key={n} style={{ width: big ? 150 : 120, height: big ? 150 : 120, borderRadius:999, background:T.mint, color:'#fff', display:'grid', placeItems:'center',
+                            fontFamily:T.font, fontWeight:900, fontSize: big ? 84 : 68, lineHeight:1, boxShadow:'0 8px 24px rgba(0,0,0,0.15)', animation:'benjiCdPop 0.45s ease-out' }}>{n}</div>
+      <div style={{ fontFamily:T.font, fontWeight:900, fontSize: big ? 19 : 17, color:T.ink }}>Készülj!</div>
+      <style>{'@keyframes benjiCdPop{0%{transform:scale(1.5);opacity:0}100%{transform:scale(1);opacity:1}}'}</style>
+    </div>
+  );
+}
 const BENJI_PREP_MAX = 20000;   // ennyi után akkor is indul (egy beragadt telefon ne állítsa meg a játékot)
 // Pénznem: ISO|valutakód|rövid név (a válasz-gombon)|teljes név (a megfejtésben).
 // A rövid név a „család" (dollár, frank, euró…): a válaszlehetőségek ebben KÜLÖNBÖZNEK,
@@ -65792,7 +65811,7 @@ function BenjiGame({ players, roomCode, gameIdx, gameMeta, onAdvance, onResult, 
   React.useEffect(() => {
     if (!isOnline) {
       const qs0 = benjiBuildQuestions(cfg);
-      setLocal({ gameIdx, phase: benjiPhaseFor(qs0[0]), qi:0, qs: qs0, pimg: null, secs: cfg.secs, help: cfg.help, speed: cfg.speed, qAt: Date.now(),
+      setLocal({ gameIdx, phase: benjiPhaseFor(qs0[0]), qi:0, qs: qs0, pimg: null, secs: cfg.secs, help: cfg.help, speed: cfg.speed, qAt: Date.now() + (benjiPhaseFor(qs0[0]) === 'q' ? benjiCountMs() : 0), cd: benjiCountMs(),
                  joined: players.map(p => p.id), scores:{}, hits:{}, drinks:{}, helps:{}, res:null });
       return;
     }
@@ -65851,7 +65870,9 @@ function BenjiGame({ players, roomCode, gameIdx, gameMeta, onAdvance, onResult, 
     return () => clearInterval(iv);
   }, [phase, qi]);
   const totalMs = st ? st.secs * 1000 * benjiSpeed() : 0;
-  const leftMs = st && phase === 'q' ? Math.max(0, st.qAt + totalMs - now) : 0;
+  const nowT = Math.max(now, Date.now());
+  const counting = !!(st && phase === 'q' && nowT < st.qAt);
+  const leftMs = st && phase === 'q' ? Math.max(0, Math.min(totalMs, st.qAt + totalMs - nowT)) : 0;
   React.useEffect(() => { if (st && st.qs) { benjiPreload(st.qs[qi]); benjiPreload(st.qs[qi + 1]); } }, [qi, st && st.qs && st.qs.length]);
 
   const stRef = React.useRef(st); stRef.current = st;
@@ -65876,7 +65897,7 @@ function BenjiGame({ players, roomCode, gameIdx, gameMeta, onAdvance, onResult, 
   function goQuestion() {
     const cur = stRef.current;
     if (!cur || cur.phase !== 'prep') return;
-    put({ ...cur, phase:'q', qAt: Date.now() });
+    put({ ...cur, phase:'q', qAt: Date.now() + benjiCountMs(), cd: benjiCountMs() });
   }
   React.useEffect(() => {
     if (phase !== 'prep') return;
@@ -65942,14 +65963,14 @@ function BenjiGame({ players, roomCode, gameIdx, gameMeta, onAdvance, onResult, 
     if (!ids.length) return;
     bookedRef.current = -1; endedRef.current = false;
     const qs0 = benjiBuildQuestions(cfg);
-    put({ ...st, phase: benjiPhaseFor(qs0[0]), qi:0, qs: qs0, pimg: null, secs: cfg.secs, help: cfg.help, speed: cfg.speed, qAt: Date.now(), joined: ids, scores:{}, hits:{}, drinks:{}, helps:{}, res:null });
+    put({ ...st, phase: benjiPhaseFor(qs0[0]), qi:0, qs: qs0, pimg: null, secs: cfg.secs, help: cfg.help, speed: cfg.speed, qAt: Date.now() + (benjiPhaseFor(qs0[0]) === 'q' ? benjiCountMs() : 0), cd: benjiCountMs(), joined: ids, scores:{}, hits:{}, drinks:{}, helps:{}, res:null });
   }
   function next() {
     if (!st) return;
     if (qi + 1 >= st.qs.length) { put({ ...st, phase:'end' }); return; }
     // Aki közben csatlakozott, a következő kérdéstől játszik.
     const more = isOnline ? players.map(p => p.id).filter(id => roomJoined.includes(id) && !joined.includes(id)) : [];
-    put({ ...st, phase: benjiPhaseFor(st.qs[qi + 1]), qi: qi + 1, qAt: Date.now(), pimg: null, res:null, joined: joined.concat(more) });
+    put({ ...st, phase: benjiPhaseFor(st.qs[qi + 1]), qi: qi + 1, qAt: Date.now() + (benjiPhaseFor(st.qs[qi + 1]) === 'q' ? benjiCountMs() : 0), cd: benjiCountMs(), pimg: null, res:null, joined: joined.concat(more) });
   }
   // A vége: a győztes(ek) partipontot kapnak. A kortyok már menet közben felmentek.
   React.useEffect(() => {
@@ -66057,6 +66078,18 @@ function BenjiGame({ players, roomCode, gameIdx, gameMeta, onAdvance, onResult, 
           {isOnline && <BenjiAnsweredRow players={players} ids={joined} answered={readyIds} />}
         </div>
         <button data-benji-prepgo onClick={goQuestion} style={{ padding:'8px 16px', borderRadius:12, border:'none', background:'rgba(20,30,50,0.07)', fontFamily:T.font, fontWeight:700, fontSize:13, color:T.inkSoft, cursor:'pointer' }}>Indítás most</button>
+      </React.Fragment>
+    );
+  }
+  if (counting) {
+    const cp = offTurnId ? pById(offTurnId) : null;
+    return wrap(
+      <React.Fragment>
+        <div style={{ width:'100%', display:'flex', alignItems:'center', justifyContent:'space-between', gap:10 }}>
+          <span data-benji-counter style={{ fontFamily:T.font, fontWeight:900, fontSize:14, color:T.inkSoft, letterSpacing:'0.06em' }}>KÉRDÉS {qi + 1} / {st.qs.length}</span>
+          {!isOnline && cp && <span style={{ display:'inline-flex', alignItems:'center', gap:6, fontFamily:T.font, fontWeight:900, fontSize:14, color:T.ink }}><PlayerAvatar player={cp} size={24} />{cp.name} jön</span>}
+        </div>
+        <BenjiCountdown msLeft={st.qAt - nowT} cd={st.cd} q={q} big />
       </React.Fragment>
     );
   }
@@ -66169,7 +66202,14 @@ function BenjiObserverView({ room, code, observerName, fixedId, onLeave }) {
   const [now, setNow] = React.useState(Date.now());
   React.useEffect(() => { if (phase !== 'q') return; const iv = setInterval(() => setNow(Date.now()), 250); return () => clearInterval(iv); }, [phase, qi]);
   const total = st ? st.secs * 1000 * benjiSpeed() : 0;
-  const left = phase === 'q' ? Math.max(0, (seenRef.current[qi] || now) + total - now) : 0;
+  // A host saját játékos-nézete (`fixedId`) UGYANAZON az eszközön fut, mint a host → a host `qAt`-ja
+  // pontosan jó (benne a 3-2-1): így nem az átváltás pillanatától indul az órája. A többi telefon a
+  // kérdés MEGÉRKEZÉSÉTŐL számol (+ a visszaszámlálás), mert a host órája más eszközön jár.
+  const cdMs = st && typeof st.cd === 'number' ? st.cd : 0;
+  const qStart = !st ? 0 : fixedId ? st.qAt : (seenRef.current[qi] || Date.now()) + cdMs;
+  const nowT = Math.max(now, Date.now());
+  const counting = phase === 'q' && nowT < qStart;
+  const left = phase === 'q' ? Math.max(0, Math.min(total, qStart + total - nowT)) : 0;
   // Képes kérdés: a 'prep' fázisban a host leküldi a kép címét → betöltjük → `benjiReady.<pid> = qi`.
   const pimg = st && st.pimg && st.pimg.qi === qi ? st.pimg : null;
   const [prepState, setPrepState] = React.useState({});   // qi -> 'loading' | 'ok' | 'fail'
@@ -66189,7 +66229,7 @@ function BenjiObserverView({ room, code, observerName, fixedId, onLeave }) {
   const send = (a, h) => {
     if (!me) return;
     // A válaszidő a kérdés MEGÉRKEZÉSÉTŐL (a hálózati késés nem számít bele); módosításnál az utolsó számít.
-    const ms = Math.max(0, Date.now() - (seenRef.current[qi] || Date.now()));
+    const ms = Math.max(0, Date.now() - (qStart || Date.now()));
     // Csúszkás kérdésnél a beküldött érték egyben a csúszka állása is.
     const extra = q && q.sl && typeof a === 'number' ? { sv: a, svms: ms } : {};
     clearTimeout(slTimerRef.current);
@@ -66202,7 +66242,7 @@ function BenjiObserverView({ room, code, observerName, fixedId, onLeave }) {
   const slMove = (v) => {
     setSlv(v);
     if (!me || !q || !q.sl) return;
-    const svms = Math.max(0, Date.now() - (seenRef.current[qi] || Date.now()));
+    const svms = Math.max(0, Date.now() - (qStart || Date.now()));
     const base = mine[qi] || (roomA && roomA.qi === qi ? roomA : null) || {};
     const rec = { qi, a: typeof base.a === 'number' ? base.a : null, h: false, ms: typeof base.ms === 'number' ? base.ms : null, sv: v, svms };
     setMine(m => ({ ...m, [qi]: rec }));
@@ -66212,7 +66252,7 @@ function BenjiObserverView({ room, code, observerName, fixedId, onLeave }) {
       ref && ref.update({ ['benjiAns.' + me.id]: { ...rec, tok: benjiTok() } }).catch(() => {});
     }, 150);
   };
-  const canChange = phase === 'q' && left > 0 && !allIn;
+  const canChange = phase === 'q' && !counting && left > 0 && !allIn;
   const answer = (i) => { if (!canChange || i === picked) return; send(i, helped); };
   const useHelp = () => { if (helped || picked !== null) return; send(null, true); };
   const helpsUsed = st && me ? ((st.helps || {})[me.id] || 0) : 0;
@@ -66280,6 +66320,15 @@ function BenjiObserverView({ room, code, observerName, fixedId, onLeave }) {
           </div>
           <div style={{ fontWeight:700, fontSize:13.5, color:T.inkSoft, marginTop:6 }}>Ha mindenkinél betöltött, indul a kérdés · {nReady} / {js.length}</div>
         </div>
+      </React.Fragment>
+    );
+  }
+  if (counting) {
+    return shell(
+      <React.Fragment>
+        {head}
+        <div style={{ width:'100%', fontFamily:T.font, fontWeight:900, fontSize:13, color:T.inkSoft, letterSpacing:'0.06em' }}>KÉRDÉS {qi + 1} / {st.qs.length}</div>
+        <BenjiCountdown msLeft={qStart - nowT} cd={cdMs} q={q} />
       </React.Fragment>
     );
   }
