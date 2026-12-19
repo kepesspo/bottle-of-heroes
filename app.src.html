@@ -35325,7 +35325,7 @@ window.bohFloat = function (el, text, color) {
 
 
 // ─── Theme (Polished · Mint) ───────────────────────────────────
-const APP_VERSION = 'v10.499';
+const APP_VERSION = 'v10.500';
 
 // ── Service Worker: cache az azonnali indításhoz (csak http/https alatt) ──
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
@@ -64952,6 +64952,36 @@ function BenjiQuestionCard({ q, big }) {
   );
 }
 const BENJI_LETTERS = ['A','B','C','D'];
+// Lakosság magyar alakban (a forrás millióban tárolja, KÖZELÍTŐ érték).
+function benjiFmtPop(m) {
+  const hu = (x, d) => x.toFixed(d).replace(/\.0+$/, '').replace('.', ',');
+  if (m >= 1000) return hu(m / 1000, 2).replace(/,?0+$/, '') + ' milliárd';
+  if (m >= 1) return hu(m, m >= 100 ? 0 : 1) + ' millió';
+  return Math.round(m * 1000).toLocaleString('hu-HU') + ' ezer';
+}
+// A felfedéskor mindenki látja a PONTOS megfejtést: az országot és a kért adatot.
+function BenjiAnswerCard({ q, big }) {
+  const c = BENJI_BY_ID[q.c] || {};
+  const strong = (t) => <b data-benji-answer-value style={{ fontWeight:900, color:'#1E7A5A' }}>{t}</b>;
+  let line;
+  if (q.t === 'cap') line = <React.Fragment>{c.name} fővárosa: {strong(c.cap)}</React.Fragment>;
+  else if (q.t === 'pop') line = <React.Fragment>{c.name} lakossága: kb. {strong(benjiFmtPop(c.pop))}</React.Fragment>;
+  else if (q.t === 'flag') line = <React.Fragment>Ez {strong(c.name)} zászlaja</React.Fragment>;
+  else line = <React.Fragment>Ez {strong(c.name)} körvonala</React.Fragment>;
+  const sub = q.t === 'pop' ? 'Sáv: ' + BENJI_POP_BANDS[q.a] + (c.cap ? ' · Főváros: ' + c.cap : '')
+    : q.t !== 'cap' && c.cap ? 'Főváros: ' + c.cap : null;
+  return (
+    <div data-benji-answer={q.c} style={{ width:'100%', display:'flex', alignItems:'center', gap: big ? 16 : 12, padding: big ? '14px 18px' : '11px 14px', borderRadius:18,
+      background:'#DCF3EA', border:'2px solid #2E9E7633', boxSizing:'border-box' }}>
+      <BenjiFlag id={q.c} h={big ? 46 : 34} />
+      <div style={{ flex:1, minWidth:0 }}>
+        <div style={{ fontFamily:T.font, fontWeight:900, fontSize:11.5, letterSpacing:'0.12em', color:'#2E9E76' }}>MEGFEJTÉS</div>
+        <div data-benji-answer-line style={{ fontFamily:T.font, fontWeight:800, fontSize: big ? 21 : 16.5, color:'#14202F', lineHeight:1.25, overflowWrap:'anywhere' }}>{line}</div>
+        {sub && <div style={{ fontFamily:T.font, fontWeight:700, fontSize: big ? 14 : 12.5, color:'#3C5A50', marginTop:2 }}>{sub}</div>}
+      </div>
+    </div>
+  );
+}
 // Egy válasz-gomb / -sor. `state`: null | 'picked' | 'right' | 'wrong' | 'gone'.
 function BenjiOption({ q, i, state, onClick, who, big }) {
   const lab = benjiOptLabel(q, q.o[i]);
@@ -64967,8 +64997,8 @@ function BenjiOption({ q, i, state, onClick, who, big }) {
       <span style={{ width:28, height:28, borderRadius:999, flexShrink:0, display:'grid', placeItems:'center', background: state ? 'rgba(255,255,255,0.22)' : T.mintSoft, fontFamily:T.font, fontWeight:900, fontSize:13, color: state ? '#fff' : T.mintDeep }}>{BENJI_LETTERS[i]}</span>
       <span style={{ flex:1, minWidth:0, fontFamily:T.font, fontWeight:800, fontSize: big ? 18 : 16, lineHeight:1.2, overflowWrap:'anywhere' }}>{lab}</span>
       {who && who.length > 0 && (
-        <span style={{ display:'flex', flexShrink:0 }}>
-          {who.slice(0, 5).map((p, k) => <span key={p.id} style={{ marginLeft: k ? -8 : 0 }}><PlayerAvatar player={p} size={26} /></span>)}
+        <span data-benji-who={who.map(p => p.id).join(',')} style={{ display:'flex', flexShrink:0 }}>
+          {who.slice(0, 5).map((p, k) => <span key={p.id} style={{ marginLeft: k ? -8 : 0 }}><PlayerAvatar player={p} size={26} boxShadow="0 0 0 2px #fff" /></span>)}
           {who.length > 5 && <span style={{ fontFamily:T.font, fontWeight:900, fontSize:12, marginLeft:4 }}>+{who.length - 5}</span>}
         </span>
       )}
@@ -65244,6 +65274,7 @@ function BenjiGame({ players, roomCode, gameIdx, gameMeta, onAdvance, onResult, 
       </div>
       {!inReveal && <BohTimer variant="bar" total={st.secs} left={leftMs / 1000 / benjiSpeed()} label="Idő" style={{ width:'100%' }} />}
       <BenjiQuestionCard q={q} big />
+      {inReveal && <BenjiAnswerCard q={q} big />}
       <div style={{ width:'100%', display:'grid', gridTemplateColumns:'repeat(auto-fit, minmax(240px, 1fr))', gap:10 }}>
         {q.o.map((_, i) => {
           const who = inReveal ? respondents.filter(id => res[id] && res[id].a === i).map(pById).filter(Boolean) : null;
@@ -65392,12 +65423,17 @@ function BenjiObserverView({ room, code, observerName, fixedId, onLeave }) {
       </div>
       {!inReveal && <BohTimer variant="bar" total={st.secs} left={left / 1000 / benjiSpeed()} label="Idő" style={{ width:'100%' }} />}
       <BenjiQuestionCard q={q} />
+      {inReveal && <BenjiAnswerCard q={q} />}
       {!isIn && <div style={{ fontFamily:T.font, fontSize:13.5, color:T.inkSoft, textAlign:'center' }}>A következő kérdéstől játszol.</div>}
       <div style={{ width:'100%', display:'flex', flexDirection:'column', gap:8 }}>
         {q.o.map((_, i) => {
           const state = inReveal ? (i === q.a ? 'right' : (res && res.a === i ? 'wrong' : null))
             : picked === i ? 'picked' : gone.includes(i) ? 'gone' : null;
-          return <BenjiOption key={i} q={q} i={i} state={state}
+          // Felfedéskor a telefon is mutatja, ki mire szavazott (a host felfedésének eredményéből).
+          const allRes = (st && st.res) || {};
+          const who = inReveal ? (st.joined || []).filter(id => allRes[id] && allRes[id].a === i)
+            .map(id => players.find(p => p.id === id)).filter(Boolean) : null;
+          return <BenjiOption key={i} q={q} i={i} state={state} who={who}
             onClick={isIn && !inReveal && canChange && picked !== i && !gone.includes(i) ? () => answer(i) : null} />;
         })}
       </div>

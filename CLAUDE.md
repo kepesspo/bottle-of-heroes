@@ -4933,3 +4933,18 @@ A `roomcreate_fn_test` a játéklistán előbb kikapcsolja a DNR-módot (v10.348
 Teszt: `benji_test.js` — 1. kérdés: rossz → módosítás jóra (a store-ban a módosított áll), majd
 mindenki válaszolt → a telefon lezár; 4. kérdés: módosítás után lejár az idő, és Kecsi pontot kap.
 A régi (closure-os) időzítővel a 4. kérdés blokkja elbukik (`{"p1":3,"p2":3}`).
+
+## Benji kedvence: megfejtés-kártya + a telefon is mutatja, ki mire szavazott (v10.500)
+- **`BenjiAnswerCard`** (modul-szintű, a host ÉS a telefon UGYANEZT rajzolja) a felfedéskor a
+  kérdés-lap alatt áll: zászló + „MEGFEJTÉS" + a pontos adat — főváros („X fővárosa: Y"),
+  népesség („X lakossága: kb. 36,6 millió", alatta a sáv és a főváros), zászló/körvonal („Ez X
+  zászlaja / körvonala", alatta a főváros). Kérdés közben SEHOL nincs kint.
+- **A népesség KÖZELÍTŐ** (a forrás millióban tárolja), ezért „kb."; a magyar alak a
+  `benjiFmtPop` (220 ezer · 9,1 millió · 145 millió · 1,41 milliárd).
+- **A telefon is avatarokat mutat** az opciókon felfedéskor — a host felfedésének eredményéből
+  (`benjiState.res`), nem a `benjiAns`-ból: az a kör közben módosulhat, a `res` a könyvelt állapot.
+  Az avatar fehér gyűrűt kap (a zöld/korall gombon a hasonló színű különben beleolvad).
+  Tesztfogódzó: `[data-benji-who]` (azonosítók vesszővel), `[data-benji-answer]`,
+  `[data-benji-answer-value]`.
+Teszt: `benji_test.js` 1. kérdés — kérdés közben nincs megfejtés/avatar; felfedéskor a megfejtés a
+hoston és mindkét telefonon a pontos értékkel, és mindkét telefon mutatja, ki mire szavazott.

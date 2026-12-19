@@ -167,6 +167,8 @@ const waitFor = async (p, fn, ms = 4000) => { const t0 = Date.now(); while (Date
   const hostOptStates = await p.evaluate(() => [...document.querySelectorAll('#__host [data-benji-opt]')].map(x => x.getAttribute('data-benji-optstate')).join(','));
   ok(doneK === 1 && (await st(p)).phase === 'q', 'a host látja, hogy EGY ember válaszolt, a kör még fut');
   ok(hostOptStates === ',,,', 'a host NEM mutatja, ki mit válaszolt', hostOptStates);
+  ok(await p.evaluate(() => !document.querySelector('[data-benji-answer]') && !document.querySelector('#__v [data-benji-who]')),
+     'kérdés közben sehol nincs megfejtés, és a telefon sem mutat avatarokat');
   await click(p, `#__v [data-benji-opt="${wrong}"]`);
   // Mindenki válaszolt → Kecsi telefonja lezár (a felfedés még nem ért oda).
   await p.waitForTimeout(LAG + 150);
@@ -184,6 +186,21 @@ const waitFor = async (p, fn, ms = 4000) => { const t0 = Date.now(); while (Date
   ok(await p.evaluate(() => document.querySelector('#__k [data-benji-myres]')?.getAttribute('data-benji-myres')) === 'ok', 'Kecsi telefonja: „Eltaláltad!"');
   const hostRight = await p.evaluate(a => document.querySelector(`#__host [data-benji-opt="${a}"]`)?.getAttribute('data-benji-optstate'), q.a);
   ok(hostRight === 'right', 'felfedéskor a host kiemeli a jó választ');
+  // v10.500: a megfejtés mindenkinél kint van, és a telefon is mutatja, ki mire szavazott.
+  const ansInfo = await p.evaluate(qq => {
+    const c = BENJI_BY_ID[qq.c];
+    const want = qq.t === 'cap' ? c.cap : qq.t === 'pop' ? benjiFmtPop(c.pop) : c.name;
+    const at = sel => { const e = document.querySelector(sel + ' [data-benji-answer]'); return e ? { id: e.getAttribute('data-benji-answer'), v: e.querySelector('[data-benji-answer-value]')?.textContent, line: e.textContent } : null; };
+    return { want, h: at('#__host'), k: at('#__k'), v: at('#__v') };
+  }, q);
+  ok(['h','k','v'].every(k => ansInfo[k] && ansInfo[k].id === q.c && ansInfo[k].v === ansInfo.want && /MEGFEJTÉS/.test(ansInfo[k].line)),
+     'a megfejtés a hoston ÉS mindkét telefonon kint van (pontos érték)', JSON.stringify(ansInfo));
+  const whoK = await p.evaluate(({ a, w }) => ({
+    right: document.querySelector(`#__k [data-benji-opt="${a}"] [data-benji-who]`)?.getAttribute('data-benji-who'),
+    wrong: document.querySelector(`#__k [data-benji-opt="${w}"] [data-benji-who]`)?.getAttribute('data-benji-who') }), { a: q.a, w: wrong });
+  ok(whoK.right === 'p1' && whoK.wrong === 'p2', 'Kecsi telefonján az avatarok: ő a jón, Vivi a rosszon', JSON.stringify(whoK));
+  const whoV = await p.evaluate(a => document.querySelector(`#__v [data-benji-opt="${a}"] [data-benji-who]`)?.getAttribute('data-benji-who'), q.a);
+  ok(whoV === 'p1', 'Vivi telefonján is látszik, hogy Kecsi a jóra szavazott', whoV);
 
   // 2. kérdés: Vivi segítséget kér (ingyenes) és rosszat mond; Kecsi jót
   await click(p, '[data-benji-next]');
