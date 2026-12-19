@@ -585,6 +585,62 @@ const waitFor = async (p, fn, ms = 4000) => { const t0 = Date.now(); while (Date
   ok(r3.res && JSON.stringify(r3.res.winners.map(x => x.id)) === '["p1"]' && new RegExp(pk + ' pont').test(r3.res.winNote) && JSON.stringify(r3.adv.pm) === '{"p1":1}', 'a gyorsabb nyer, partipontot kap', JSON.stringify(r3.res && r3.res.winNote));
   await p.evaluate(() => ['__h3','__k3','__v3'].forEach(id => document.getElementById(id)?.remove()));
 
+
+  // ── 4d. CSÚSZKA: LEJÁRATKOR AZ ÁLLÁS SZÁMÍT (v10.506) ──
+  console.log('\n===== 4d. CSUSZKA LEJARATKOR =====');
+  const CODE4 = '880055';
+  await p.evaluate(({ pl, code, lag }) => {
+    window.__benjiSpeed = 0.25;   // 20 mp → 5 mp
+    window.__fbStore['rooms'][code] = { code, players: pl, gameIdx: 0, selectedGames: ['benji'] };
+    window.__live4 = [];
+    const mk = (id, top) => { const d = document.createElement('div'); d.id = id; d.style.cssText = `position:absolute;left:0;top:${top}px;width:402px;height:700px;overflow:auto;z-index:9;background:#fff`; document.body.appendChild(d); return d; };
+    ReactDOM.createRoot(mk('__h4', 0)).render(React.createElement(BenjiGame, { gameIdx: 0, players: pl, roomCode: code, drinkMult: 1,
+      gameMeta: { benjiConfig: { count: 1, secs: 20, types: ['pop'], popMode: 'slider', fame: 2 } },
+      onResult: () => {}, onAdvance: () => {}, onLiveDrinkUpdate: m => { window.__live4.push(m); } }));
+    const phone = (id, top) => {
+      function W() {
+        const [room, setRoom] = React.useState(() => window.__fbStore['rooms'][code]);
+        React.useEffect(() => firebase.firestore().collection('rooms').doc(code).onSnapshot(s => { const d = s.data() || null; setTimeout(() => setRoom(d), lag); }), []);
+        return room ? React.createElement(BenjiObserverView, { code, room, observerName: null }) : null;
+      }
+      ReactDOM.createRoot(mk(id, top)).render(React.createElement(W));
+    };
+    phone('__k4', 700); phone('__v4', 1400);
+  }, { pl: PL, code: CODE4, lag: LAG });
+  await p.waitForTimeout(800);
+  const st4 = () => p.evaluate(c => (window.__fbStore['rooms'][c] || {}).benjiState || null, CODE4);
+  const ans4 = () => p.evaluate(c => (window.__fbStore['rooms'][c] || {}).benjiAns || {}, CODE4);
+  await p.evaluate(() => { const x = [...document.querySelectorAll('button')].find(y => /nem játszik/.test(y.textContent)); x && x.click(); });
+  await p.waitForTimeout(400);
+  await click(p, '#__k4 [data-benji-pick="p1"]'); await click(p, '#__v4 [data-benji-pick="p2"]');
+  await p.waitForTimeout(LAG + 500);
+  await click(p, '#__h4 [data-benji-start]');
+  await p.waitForTimeout(LAG + 400);
+  let s4 = await st4();
+  const act4 = await p.evaluate(c => BENJI_BY_ID[c].pop, s4.qs[0].c);
+  const near4 = await p.evaluate(v => benjiValToSl(v), act4);
+  const far4 = act4 > 300 ? 0 : 1000, mid4 = act4 > 300 ? 120 : 880;
+  // Kecsi a helyes érték közelébe húzza, de NEM küldi be
+  await slide('#__k4', near4);
+  // Vivi messzire tippel és beküldi, aztán továbbhúzza (de már nem küldi be)
+  await slide('#__v4', far4); await p.waitForTimeout(60); await click(p, '#__v4 [data-benji-slsend]');
+  await p.waitForTimeout(LAG + 150);
+  await slide('#__v4', mid4);
+  await p.waitForTimeout(400);
+  const a4 = await ans4();
+  ok(a4.p1 && a4.p1.a === null && typeof a4.p1.sv === 'number' && (await st4()).phase === 'q', 'a csúszka állása beküldés nélkül is felkerül, de nem számít válasznak (a kör fut)', JSON.stringify(a4.p1));
+  ok(/csúszka állása számít/.test(await txt(p, '#__k4')), 'a telefon jelzi: ha lejár az idő, a csúszka állása számít');
+  ok(await waitFor(p, async () => ((await st4()) || {}).phase === 'reveal', 9000), 'lejárt az idő → felfedés');
+  s4 = await st4();
+  const r4 = s4.res || {};
+  const vMid = await p.evaluate(x => benjiSlToVal(x), mid4);
+  ok(r4.p1 && r4.p1.a !== null && r4.p1.auto === true && r4.p1.ok === true && (s4.scores || {}).p1 === 1, 'Kecsi be nem küldött csúszka-állása számított, és ő volt a legközelebb', JSON.stringify(r4.p1));
+  ok(r4.p2 && Math.abs(r4.p2.a - vMid) < 1e-9 && r4.p2.auto === true, 'Vivinél a beküldés UTÁNI állás számított (nem a beküldött)', JSON.stringify(r4.p2) + ' vs ' + vMid);
+  ok(JSON.stringify(await p.evaluate(() => window.__live4)) === '[{"p2":1}]', 'Vivi iszik (messzebb volt), Kecsi nem');
+  await p.waitForTimeout(LAG + 200);
+  ok(/csúszka állását vettük/.test(await txt(p, '#__k4 [data-benji-myres]')), 'Kecsi telefonja kiírja: a csúszka állását vettük');
+  await p.evaluate(() => ['__h4','__k4','__v4'].forEach(id => document.getElementById(id)?.remove()));
+
   // ── 5. BEÁLLÍTÓ LAP ──
   console.log('\n===== 5. BEALLITASOK =====');
   await p.evaluate(() => {

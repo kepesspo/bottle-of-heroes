@@ -35325,7 +35325,7 @@ window.bohFloat = function (el, text, color) {
 
 
 // ─── Theme (Polished · Mint) ───────────────────────────────────
-const APP_VERSION = 'v10.505';
+const APP_VERSION = 'v10.506';
 
 // ── Service Worker: cache az azonnali indításhoz (csak http/https alatt) ──
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
@@ -65817,12 +65817,22 @@ function BenjiGame({ players, roomCode, gameIdx, gameMeta, onAdvance, onResult, 
     const res = {}; const scores = { ...(st.scores || {}) }; const hits = { ...(st.hits || {}) }; const drinks = { ...(st.drinks || {}) }; const helps = { ...(st.helps || {}) };
     const live = {};
     const cPop = (BENJI_BY_ID[q.c] || {}).pop;
-    const guessOf = id => { const a = ans[id] && ans[id].qi === qi ? ans[id] : null; return a && typeof a.a === 'number' ? a.a : null; };
+    // Csúszkás kérdésnél a csúszka ÁLLÁSA számít (`sv`, mozgatáskor a telefon felírja) — akkor is,
+    // ha a tippet nem küldték be, vagy beküldés után még továbbhúzták. Offline a host csúszkája.
+    const slOf = id => {
+      const a = ans[id] && ans[id].qi === qi ? ans[id] : null;
+      if (a && typeof a.sv === 'number') return { v: a.sv, ms: typeof a.svms === 'number' ? a.svms : a.ms, auto: a.a !== a.sv };
+      if (a && typeof a.a === 'number') return { v: a.a, ms: a.ms, auto: false };
+      if (!isOnline && id === offTurnId && offSlMovedRef.current === qi) return { v: offSl, ms: offSlMsRef.current, auto: true };
+      return null;
+    };
+    const guessOf = id => { const g = q.sl ? slOf(id) : null; return g ? g.v : null; };
     let best = Infinity;
     if (q.sl) respondents.forEach(id => { const g = guessOf(id); if (g !== null) best = Math.min(best, Math.abs(g - cPop)); });
     respondents.forEach(id => {
       const a = ans[id] && ans[id].qi === qi ? ans[id] : null;
-      const pick = a && a.a !== null && a.a !== undefined ? a.a : null;
+      const slg = q.sl ? slOf(id) : null;
+      const pick = q.sl ? (slg ? slg.v : null) : (a && a.a !== null && a.a !== undefined ? a.a : null);
       const ok = !q.sl ? pick === q.a
         : pick === null ? false
         : respondents.length > 1 ? Math.abs(pick - cPop) === best
@@ -65833,11 +65843,12 @@ function BenjiGame({ players, roomCode, gameIdx, gameMeta, onAdvance, onResult, 
       if (usedHelp) helps[id] = (helps[id] || 0) + 1;
       const d = (ok ? 0 : 1) + helpCost;
       // Gyors módban a jó válasz 500–1000 pont a válaszidő szerint, különben 1.
-      const ms = a && typeof a.ms === 'number' ? Math.max(0, a.ms) : totalMs;
+      const rawMs = q.sl ? (slg ? slg.ms : null) : (a ? a.ms : null);
+      const ms = typeof rawMs === 'number' ? Math.max(0, rawMs) : totalMs;
       const pts = !ok ? 0 : st.speed ? benjiSpeedPts(ms, totalMs) : 1;
       if (ok) { scores[id] = (scores[id] || 0) + pts; hits[id] = (hits[id] || 0) + 1; }
       if (d) { drinks[id] = (drinks[id] || 0) + d * drinkMult; live[id] = d * drinkMult; }
-      res[id] = { a: pick, ok, h: usedHelp, hc: helpCost, d: d * drinkMult, pts, ms: pick === null ? null : ms };
+      res[id] = { a: pick, ok, h: usedHelp, hc: helpCost, d: d * drinkMult, pts, ms: pick === null ? null : ms, auto: !!(slg && slg.auto) };
     });
     // ⚠️ Az `onLiveDrinkUpdate` NEM szoroz → itt már a szorzott szám megy.
     if (Object.keys(live).length && typeof onLiveDrinkUpdate === 'function') onLiveDrinkUpdate(live);
@@ -65886,7 +65897,10 @@ function BenjiGame({ players, roomCode, gameIdx, gameMeta, onAdvance, onResult, 
   // Offline válasz (a soros játékos a host telefonján).
   const [offHelp, setOffHelp] = React.useState(-1);
   const [offSl, setOffSl] = React.useState(10);
+  const offSlMovedRef = React.useRef(-1);
+  const offSlMsRef = React.useRef(null);
   React.useEffect(() => { setOffSl(10); }, [qi]);
+  const offSlMove = (v) => { setOffSl(v); offSlMovedRef.current = qi; offSlMsRef.current = st ? Date.now() - st.qAt : null; };
   function offAnswer(i) {
     if (!offTurnId || phase !== 'q') return;
     setLocalAns(m => ({ ...m, [offTurnId]: { qi, a: i, h: offHelp === qi, ms: Date.now() - st.qAt } }));
@@ -65982,7 +65996,7 @@ function BenjiGame({ players, roomCode, gameIdx, gameMeta, onAdvance, onResult, 
       </div>
       {q.sl && !isOnline && !inReveal && offTurnId && (
         <React.Fragment>
-          <BenjiPopSlider value={offSl} onChange={setOffSl} disabled={!!offA} />
+          <BenjiPopSlider value={offSl} onChange={offSlMove} disabled={!!offA} />
           {!offA && <button data-benji-slsend onClick={() => setLocalAns(m => ({ ...m, [offTurnId]: { qi, a: offSl, h: false, ms: Date.now() - st.qAt } }))}
             style={{ width:'100%', padding:'14px', borderRadius:16, border:'none', background:T.mint, color:'#fff', fontFamily:T.font, fontWeight:900, fontSize:16, cursor:'pointer' }}>Tipp beküldése</button>}
         </React.Fragment>
@@ -66063,13 +66077,32 @@ function BenjiObserverView({ room, code, observerName, fixedId, onLeave }) {
   const total = st ? st.secs * 1000 * benjiSpeed() : 0;
   const left = phase === 'q' ? Math.max(0, (seenRef.current[qi] || now) + total - now) : 0;
   React.useEffect(() => { if (st && st.qs) { benjiPreload(st.qs[qi]); benjiPreload(st.qs[qi + 1]); } }, [qi, st && st.qs && st.qs.length]);
+  const slTimerRef = React.useRef(null);
   const send = (a, h) => {
     if (!me) return;
     // A válaszidő a kérdés MEGÉRKEZÉSÉTŐL (a hálózati késés nem számít bele); módosításnál az utolsó számít.
     const ms = Math.max(0, Date.now() - (seenRef.current[qi] || Date.now()));
-    setMine(m => ({ ...m, [qi]: { qi, a, h, ms } }));
+    // Csúszkás kérdésnél a beküldött érték egyben a csúszka állása is.
+    const extra = q && q.sl && typeof a === 'number' ? { sv: a, svms: ms } : {};
+    clearTimeout(slTimerRef.current);
+    setMine(m => ({ ...m, [qi]: { qi, a, h, ms, ...extra } }));
     const ref = bohRoomRef(code);
-    ref && ref.update({ ['benjiAns.' + me.id]: { qi, a, h, ms, tok: benjiTok() } }).catch(() => {});
+    ref && ref.update({ ['benjiAns.' + me.id]: { qi, a, h, ms, ...extra, tok: benjiTok() } }).catch(() => {});
+  };
+  // Csúszka mozgatása: az állás felkerül (beküldés nélkül is) — ha lejár az idő, ez számít.
+  // A beküldött tippet NEM írja felül (`a` marad), és nem számít válasznak a „mindenki válaszolt"-hoz.
+  const slMove = (v) => {
+    setSlv(v);
+    if (!me || !q || !q.sl) return;
+    const svms = Math.max(0, Date.now() - (seenRef.current[qi] || Date.now()));
+    const base = mine[qi] || (roomA && roomA.qi === qi ? roomA : null) || {};
+    const rec = { qi, a: typeof base.a === 'number' ? base.a : null, h: false, ms: typeof base.ms === 'number' ? base.ms : null, sv: v, svms };
+    setMine(m => ({ ...m, [qi]: rec }));
+    clearTimeout(slTimerRef.current);
+    slTimerRef.current = setTimeout(() => {
+      const ref = bohRoomRef(code);
+      ref && ref.update({ ['benjiAns.' + me.id]: { ...rec, tok: benjiTok() } }).catch(() => {});
+    }, 150);
   };
   const canChange = phase === 'q' && left > 0 && !allIn;
   const answer = (i) => { if (!canChange || i === picked) return; send(i, helped); };
@@ -66149,7 +66182,7 @@ function BenjiObserverView({ room, code, observerName, fixedId, onLeave }) {
       </div>
       {q.sl && isIn && !inReveal && (
         <React.Fragment>
-          <BenjiPopSlider value={slv} onChange={setSlv} disabled={!canChange} />
+          <BenjiPopSlider value={slv} onChange={slMove} disabled={!canChange} />
           {canChange && slv !== picked && (
             <button data-benji-slsend onClick={() => send(slv, false)}
               style={{ width:'100%', padding:'14px', borderRadius:16, border:'none', background:T.mint, color:'#fff', fontFamily:T.font, fontWeight:900, fontSize:16, cursor:'pointer' }}>
@@ -66170,11 +66203,13 @@ function BenjiObserverView({ room, code, observerName, fixedId, onLeave }) {
           {canChange && <div style={{ fontWeight:600, fontSize:12.5, color:T.inkMute, marginTop:3 }}>{q.sl ? 'Amíg nem válaszolt mindenki, a csúszkán módosíthatod.' : 'Amíg nem válaszolt mindenki, másikra is nyomhatsz.'}{st.speed ? ' (A módosítás ideje számít.)' : ''}</div>}
         </div>
       )}
-      {!inReveal && picked === null && left <= 0 && isIn && <div style={{ fontFamily:T.font, fontWeight:800, fontSize:14, color:T.coral }}>Lejárt az idő!</div>}
+      {!inReveal && picked === null && left <= 0 && isIn && <div style={{ fontFamily:T.font, fontWeight:800, fontSize:14, color:T.coral, textAlign:'center' }}>Lejárt az idő!{q.sl && my && typeof my.sv === 'number' ? <div data-benji-slauto style={{ color:T.inkSoft, fontSize:13, marginTop:3 }}>A csúszka állása számít: {benjiFmtPop(my.sv)}</div> : null}</div>}
+      {!inReveal && q.sl && isIn && canChange && my && typeof my.sv === 'number' && my.sv !== picked && <div style={{ fontFamily:T.font, fontWeight:600, fontSize:12.5, color:T.inkMute, textAlign:'center' }}>Ha lejár az idő, a csúszka állása számít.</div>}
       {inReveal && res && (
         <div data-benji-myres={res.ok ? 'ok' : 'bad'} style={{ width:'100%', padding:'12px 14px', borderRadius:16, background: res.ok ? '#DCF3EA' : T.coralSoft, textAlign:'center', fontFamily:T.font, fontWeight:900, fontSize:17, color: res.ok ? '#2E9E76' : T.coral, boxSizing:'border-box' }}>
           {q.sl ? (res.ok ? `Te voltál a legközelebb! +${res.pts || 1} pont` : res.a === null ? 'Kifutottál az időből' : 'Más volt közelebb')
             : res.ok ? `Eltaláltad! +${res.pts || 1} pont` : res.a === null ? 'Kifutottál az időből' : 'Nem talált'}
+          {q.sl && res.auto && res.a !== null ? <div data-benji-myauto style={{ fontSize:13, fontWeight:800, marginTop:3 }}>A csúszka állását vettük: {benjiFmtPop(res.a)}</div> : null}
           {st.speed && res.ok && res.ms !== null && res.ms !== undefined ? <div data-benji-mytime style={{ fontSize:13, fontWeight:800, marginTop:3 }}>⚡ {benjiFmtSec(res.ms)} alatt</div> : null}
           {res.d ? <div style={{ fontSize:14, fontWeight:800, marginTop:4 }}>Igyál {res.d} kortyot{res.hc ? ' (a segítséggel együtt)' : ''} 🍺</div> : null}
         </div>

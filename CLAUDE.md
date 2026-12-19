@@ -5040,3 +5040,18 @@ népesség-kérdésnél a legközelebbi kap pontot ugyanígy, a saját válaszid
   sima módban a régi `k / n`. A nyertes a legtöbb PONTOT gyűjtő (partipont +1, mint eddig).
 - A felfedés a pontot és az időt is kiírja (host-sor: `+960 pont · 1,2 mp`, telefon: „⚡ 1,2 mp alatt").
 Teszt: `benji_test.js` 4c. blokk (képlet, két telefon: a gyorsabb több pontot kap és nyer) és 5. blokk.
+
+## Benji kedvence: csúszkás népesség — lejáratkor a csúszka ÁLLÁSA számít (v10.506)
+Ha valaki elkezdte húzni a csúszkát, de nem nyomta meg a „Tipp beküldése" gombot, lejáratkor az
+számít, **ahol a csúszka áll**. Beküldés után továbbhúzva is az aktuális állás számít.
+- A telefon mozgatáskor (150 ms késleltetéssel) felírja az állást: `benjiAns.<pid> = { qi, a, h, ms,
+  sv, svms }` — az **`sv`** a csúszka állása, a `svms` a mozgatás ideje (gyors módban ez a válaszidő).
+  ⚠️ Az `a` (beküldött tipp) ettől NEM változik, és az `a:null`-os rekord **nem számít válasznak** a
+  „mindenki válaszolt"-hoz — különben az első mozdítás felfedné a kérdést.
+- A host könyvelése csúszkás kérdésnél az `sv`-t olvassa (`slOf`), ha nincs, az `a`-t. Offline a host
+  saját csúszkája számít, ha megmozdították (`offSlMovedRef`). A csúszkához NEM nyúló játékos
+  változatlanul „Kifutott".
+- `res.<pid>.auto` jelzi, hogy nem a beküldött érték ment be — a telefon kiírja: „A csúszka állását
+  vettük: …". Kör közben: „Ha lejár az idő, a csúszka állása számít."
+- ⚠️ A legutolsó ~150 ms mozdítás a host lejárata után érkezhet, és akkor nem számít.
+Teszt: `benji_test.js` 4d. blokk.
