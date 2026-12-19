@@ -4948,3 +4948,24 @@ A régi (closure-os) időzítővel a 4. kérdés blokkja elbukik (`{"p1":3,"p2":
   `[data-benji-answer-value]`.
 Teszt: `benji_test.js` 1. kérdés — kérdés közben nincs megfejtés/avatar; felfedéskor a megfejtés a
 hoston és mindkét telefonon a pontos értékkel, és mindkét telefon mutatja, ki mire szavazott.
+
+## Benji kedvence: Nehezítés — nehéz szinten a megfejtés körüli országok (v10.501)
+Új beállítás: **Nehezítés** (`benjiConfig.level` = `easy` / `mid` / `hard`, alap `mid` = a régi
+viselkedés). A **rossz válaszokat** választja ki — a kérdezett országokat továbbra is az
+**Ismertség** szűri, a kettő független:
+- **Könnyű** — más földrészről, ismert (★★-ig) országok: könnyen kizárható;
+- **Közepes** — ugyanarról a földrészről, hasonló ismertséggel (a v10.498 óta így);
+- **Nehéz** — a megfejtés **szárazföldi szomszédai** (a 6 legközelebbiből sorsolva), és ha nincs
+  belőlük 3 (szigetország, kevés szomszéd), a **legközelebbi** országok. Budapest mellé így Bécs /
+  Pozsony / Belgrád jön, a fővárosnál, a zászlónál és a körvonalnál egyaránt.
+- A **népesség-kérdésre nem hat** (a négy sáv fix) — a beállítás-sor ezt ki is írja.
+
+**Adat: `BENJI_GEO`** (`benji_geo.txt` → beágyazva `BENJI_GEO_RAW`): `ISO|szél|hossz|szomszédok`.
+Generátor: `make_benji_geo.js` (Natural Earth, a közös határvonalakból `topojson.neighbors`; a
+középpont a LEGNAGYOBB sokszögé, tehát az anyaországé). ⚠️ A tengerentúli területen át adódó
+„szomszéd" (Franciaország–Brazília Francia Guyanán át) 6000 km fölötti középpont-távolságnál
+kiesik. A távolság `benjiDist` (gömbi, km). A zászló-hasonlóság (`BENJI_LOOKALIKE`) és a
+körvonal-lét szűrője minden szinten él.
+Teszt: `benji_test.js` 2. blokk — 197 ország földrajzi adata; az átlagos távolság nehéz (~960 km)
+< közepes (~3200) < könnyű (~8500); nehéz szinten ahol van ≥ 3 szomszéd, a rossz válaszok mind
+szomszédok; könnyű szinten mind más földrészről; Budapest példa; a beállító lap „Nehéz" gombja.

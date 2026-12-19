@@ -90,6 +90,35 @@ const waitFor = async (p, fn, ms = 4000) => { const t0 = Date.now(); while (Date
   });
   ok(gen.bad.length === 0, `${gen.n} generált kérdés mind szabályos (pop ${gen.pops}, zászló ${gen.flags}, körvonal ${gen.shapesN})`, gen.bad.join(' | '));
   ok(gen.euOk, 'a régió- és ismertség-szűrő tart (Európa, ★)');
+
+  // v10.501: Nehezítés — a rossz válaszok a szint szerint
+  const lv = await p.evaluate(() => {
+    const out = {}; const bad = [];
+    const idOf = (q, x) => q.t === 'cap' ? (BENJI_COUNTRIES.find(c => c.cap === x) || {}).id : x;
+    for (const level of ['easy', 'mid', 'hard']) {
+      let sum = 0, n = 0, nb = 0, otherReg = 0, nbAvail = 0;
+      for (let k = 0; k < 8; k++) {
+        const qs = benjiBuildQuestions(benjiCfgOf({ benjiConfig: { fame: 4, count: 150, level, types: ['cap','flag','shape'] } }));
+        qs.forEach(q => {
+          if (q.o.length !== 4 || new Set(q.o).size !== 4) bad.push(level + ' nem 4 különböző: ' + q.c);
+          const c = BENJI_BY_ID[q.c]; const nbs = (BENJI_GEO[q.c] || {}).nb || [];
+          q.o.forEach((x, i) => { if (i === q.a) return; const id = idOf(q, x); n++; sum += benjiDist(q.c, id);
+            if (nbs.includes(id)) nb++; if (BENJI_BY_ID[id].reg !== c.reg) otherReg++; });
+          nbAvail += Math.min(3, nbs.length);
+        });
+      }
+      out[level] = { km: Math.round(sum / n), nb: +(nb / n).toFixed(2), other: +(otherReg / n).toFixed(2), nbShare: +(nb / Math.max(1, nbAvail)).toFixed(2) };
+    }
+    // konkrét példa: Magyarország fővárosa nehéz szinten → szomszéd-fővárosok
+    let hu = null;
+    for (let k = 0; k < 400 && !hu; k++) { const q = benjiBuildQuestions(benjiCfgOf({ benjiConfig: { regions:['eu'], fame: 4, count: 60, level:'hard', types:['cap'] } })).find(q => q.c === 'HU'); if (q) hu = q.o; }
+    return { out, bad: bad.slice(0, 3), hu, geoN: Object.keys(BENJI_GEO).length };
+  });
+  ok(lv.geoN === 197 && lv.bad.length === 0, 'mind a 197 országnak van földrajzi adata, minden szinten szabályos a kérdés', lv.bad.join(' | '));
+  ok(lv.out.hard.km < lv.out.mid.km && lv.out.mid.km < lv.out.easy.km, 'a rossz válaszok átlagos távolsága: nehéz < közepes < könnyű', JSON.stringify(lv.out));
+  ok(lv.out.hard.nbShare >= 0.85, 'nehéz szinten a rossz válaszok szinte mind a megfejtés szomszédai (ahol van elég szomszéd)', JSON.stringify(lv.out.hard));
+  ok(lv.out.easy.other >= 0.9, 'könnyű szinten a rossz válaszok más földrészről jönnek', JSON.stringify(lv.out.easy));
+  ok(lv.hu && lv.hu.filter(x => ['Bécs','Pozsony','Bukarest','Belgrád','Zágráb','Ljubljana','Kijev'].includes(x)).length === 3, 'nehéz szinten Budapest mellé szomszéd-fővárosok jönnek', JSON.stringify(lv.hu));
   const helpOk = await p.evaluate(() => { const q = { a: 2, o: ['a','b','c','d'] }; const r = benjiHelpRemoved(q, 3, 'p1'); return r.length === 2 && !r.includes(2) && JSON.stringify(r) === JSON.stringify(benjiHelpRemoved(q, 3, 'p1')); });
   ok(helpOk, 'a Segítség két ROSSZ választ vesz el, determinisztikusan');
 
@@ -308,6 +337,11 @@ const waitFor = async (p, fn, ms = 4000) => { const t0 = Date.now(); while (Date
   const helpOff = await p.evaluate(() => { const x = [...document.querySelectorAll('button')].find(y => y.textContent.trim() === 'Ki'); if (!x) return false; x.click(); return true; });
   await p.waitForTimeout(100);
   ok(helpOff && (await p.evaluate(() => window.__cfg.help)) === false, 'a segítség kikapcsolható');
+  ok(/Nehezítés/.test(bodyTxt), 'a lapon van Nehezítés-sor');
+  const hardBtn = await p.evaluate(() => { const x = [...document.querySelectorAll('button')].find(y => y.textContent.trim() === 'Nehéz'); if (!x) return false; x.click(); return true; });
+  await p.waitForTimeout(100);
+  ok(hardBtn && (await p.evaluate(() => window.__cfg.level)) === 'hard', 'a nehezítés állítható (Nehéz)');
+  ok(/szomszédai/.test(await p.evaluate(() => document.body.innerText)), 'a sor kiírja, mit jelent a nehéz szint');
 
   ok(errs.length === 0, 'nincs JS hiba', errs.slice(0, 3).join(' | '));
   await b.close();
