@@ -416,6 +416,61 @@ const waitFor = async (p, fn, ms = 4000) => { const t0 = Date.now(); while (Date
   ok(failBox.st === 'fail' && /tippekből is kitalálható/.test(failBox.t) && failBox.n === 2, 'betölthetetlen képnél üzenet, a tippek maradnak', JSON.stringify(failBox));
 
 
+
+  // ── 3c. KÉPES KÉRDÉS: CSAK AKKOR INDUL, HA MINDENKINÉL BETÖLTÖTT (v10.507) ──
+  console.log('\n===== 3c. KEP-BETOLTES MINDENKINEL =====');
+  await p.unroute(/^https:\/\/(en\.wikipedia|commons\.wikimedia)\.org\/w\/api\.php/);
+  await p.route(/^https:\/\/(en\.wikipedia|commons\.wikimedia)\.org\/w\/api\.php/, route => {
+    const u = new URL(route.request().url());
+    const cors = { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' };
+    if (u.host === 'en.wikipedia.org') return route.fulfill({ status: 200, headers: cors, body: JSON.stringify({ query: { pages: { '1': { title: u.searchParams.get('titles'), images: [{ title: 'File:Place photo.jpg' }] } } } }) });
+    const titles = (u.searchParams.get('titles') || '').split('|'); const pages = {};
+    titles.forEach((t, i) => { pages[String(i + 1)] = { title: t.replace(/_/g, ' '), imageinfo: [{ mime: 'image/jpeg', width: 1600, height: 1000, thumburl: 'https://upload.wikimedia.org/x/960px-' + i + '.jpg', url: 'https://upload.wikimedia.org/x/orig' + i + '.jpg', extmetadata: { LicenseShortName: { value: 'CC BY 4.0' }, Artist: { value: 'Fotós' } } }] }; });
+    return route.fulfill({ status: 200, headers: cors, body: JSON.stringify({ query: { pages } }) });
+  });
+  // A 960-as bélyeg NEM jön le (mint egy készüléken, ahol elakad) → a tartalék 500-as kell legyen
+  await p.unroute(/^https:\/\/upload\.wikimedia\.org\//);
+  await p.route(/^https:\/\/upload\.wikimedia\.org\//, route => /\/960px-/.test(route.request().url()) ? route.fulfill({ status: 404, body: '' }) : route.fulfill({ status: 200, headers: { 'Content-Type': 'image/png' }, body: IMG }));
+  const CODE5 = '880066';
+  await p.evaluate(({ pl, code, lag }) => {
+    Object.keys(_benjiImg).forEach(k => delete _benjiImg[k]); Object.keys(_benjiImgOk).forEach(k => delete _benjiImgOk[k]);
+    window.__benjiSpeed = 0.25;
+    window.__fbStore['rooms'][code] = { code, players: pl, gameIdx: 0, selectedGames: ['benji'] };
+    const mk = (id, top) => { const d = document.createElement('div'); d.id = id; d.style.cssText = `position:absolute;left:0;top:${top}px;width:402px;height:700px;overflow:auto;z-index:9;background:#fff`; document.body.appendChild(d); return d; };
+    ReactDOM.createRoot(mk('__h5', 0)).render(React.createElement(BenjiGame, { gameIdx: 0, players: pl, roomCode: code, drinkMult: 1,
+      gameMeta: { benjiConfig: { count: 1, secs: 20, types: ['photo'], fame: 4 } }, onResult: () => {}, onAdvance: () => {}, onLiveDrinkUpdate: () => {} }));
+    function W() {
+      const [room, setRoom] = React.useState(() => window.__fbStore['rooms'][code]);
+      React.useEffect(() => firebase.firestore().collection('rooms').doc(code).onSnapshot(s => { const d = s.data() || null; setTimeout(() => setRoom(d), lag); }), []);
+      return room ? React.createElement(BenjiObserverView, { code, room, observerName: null }) : null;
+    }
+    ReactDOM.createRoot(mk('__k5', 700)).render(React.createElement(W));
+  }, { pl: PL, code: CODE5, lag: LAG });
+  await p.waitForTimeout(800);
+  const st5 = () => p.evaluate(c => window.__fbStore['rooms'][c] || {}, CODE5);
+  await p.evaluate(() => { const x = [...document.querySelectorAll('button')].find(y => /nem játszik/.test(y.textContent)); x && x.click(); });
+  await p.waitForTimeout(400);
+  await click(p, '#__k5 [data-benji-pick="p1"]');
+  // Vivi is csatlakozott — de az ő telefonja még tölt (itt nincs is felrakva)
+  await p.evaluate(c => firebase.firestore().collection('rooms').doc(c).update({ benjiJoined: firebase.firestore.FieldValue.arrayUnion('p2') }), CODE5);
+  await p.waitForTimeout(LAG + 500);
+  await click(p, '#__h5 [data-benji-start]');
+  await p.waitForTimeout(LAG + 1600);
+  let r5 = await st5();
+  ok(r5.benjiState.phase === 'prep' && r5.benjiState.pimg && r5.benjiState.pimg.srcs.length >= 2, 'képes kérdésnél előbb betöltés jön, a host leküldi a kép címét (tartalékokkal)', JSON.stringify(r5.benjiState.pimg));
+  ok(r5.benjiReady && r5.benjiReady.p1 === 0 && r5.benjiReady.p2 === undefined, 'Kecsi telefonja betöltötte és jelezte, Vivi még nem', JSON.stringify(r5.benjiReady));
+  ok(/1 \/ 2 kész/.test(await txt(p, '#__h5 [data-benji-prep]')) && /Nálad kész/.test(await txt(p, '#__k5')), 'a host 1/2-t mutat, Kecsi telefonja: „Nálad kész — várjuk a többieket"');
+  ok(!(await p.evaluate(() => document.querySelector('#__k5 [data-benji-opt]'))) && !(await p.evaluate(() => document.querySelector('#__h5 [role="timer"]'))), 'amíg nem töltött be mindenkinél, se kérdés, se óra');
+  await p.waitForTimeout(1200);
+  ok((await st5()).benjiState.phase === 'prep', 'és vár (nem indul el magától a kérdés)');
+  // Vivi telefonja is betöltött
+  await p.evaluate(c => firebase.firestore().collection('rooms').doc(c).update({ 'benjiReady.p2': 0 }), CODE5);
+  ok(await waitFor(p, async () => ((await st5()).benjiState || {}).phase === 'q'), 'ha mindenkinél betöltött → indul a kérdés');
+  await p.waitForTimeout(LAG + 300);
+  const ph5 = await p.evaluate(() => ({ box: document.querySelector('#__k5 [data-benji-photobox]')?.getAttribute('data-benji-photobox'), src: document.querySelector('#__k5 [data-benji-photo]')?.getAttribute('src') || '', w: document.querySelector('#__k5 [data-benji-photo]')?.naturalWidth || 0 }));
+  ok(ph5.box === 'ok' && ph5.w > 0 && /500px-/.test(ph5.src), 'a telefonon rögtön a kép látszik — a 960-as nem jött le, a tartalék 500-as igen', JSON.stringify(ph5));
+  await p.evaluate(() => ['__h5','__k5'].forEach(id => document.getElementById(id)?.remove()));
+
   // ── 4. OFFLINE ──
   console.log('\n===== 4. OFFLINE =====');
   await p.evaluate(({ pl }) => {

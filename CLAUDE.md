@@ -5055,3 +5055,21 @@ számít, **ahol a csúszka áll**. Beküldés után továbbhúzva is az aktuál
   vettük: …". Kör közben: „Ha lejár az idő, a csúszka állása számít."
 - ⚠️ A legutolsó ~150 ms mozdítás a host lejárata után érkezhet, és akkor nem számít.
 Teszt: `benji_test.js` 4d. blokk.
+
+## ⚠️ Benji kedvence: a képes kérdés csak akkor indul, ha MINDENKINÉL betöltött a kép (v10.507)
+Bejelentés: Androidon a játékos nem látta a képet, csak a szöveg/válaszok jöttek. Két változás:
+- **A képet a HOST keresi meg, és a címét leküldi** (`benjiState.pimg = { qi, srcs, credit }`) — a
+  telefonok nem kérdezik maguk a Wikimedia API-t (egy wifin sok telefon kérése könnyen 429-et kap).
+  Csak ha a host nem talált képet (`srcs:[]`), próbálja a telefon a saját feloldást.
+- **Tartalék-címek**: `srcs` = a 960-as bélyeg, egy 500-as bélyeg, az eredeti fájl. A `benjiLoadImg`
+  sorban próbálja (12 mp / cím), és a TÉNYLEGESEN betöltött címet adja; a kérdés-lap azt rajzolja
+  (`benjiReadyImage`, `BenjiPhoto given=…`). `referrerPolicy="no-referrer"`.
+- **Új fázis: `prep`** (`benjiPhaseFor(q)` — csak a `photo` kérdés kapja): az óra még NEM fut, a
+  kérdés nem látszik. A telefon betölti a képet → `benjiReady.<pid> = qi`; a host a saját betöltése után
+  (a játszó host a saját betöltésével számít) és ha minden `joined` kész → `phase:'q'`, friss `qAt`.
+  Hibás betöltésnél is jelez (ott a tippekből kell kitalálni). **20 mp után akkor is indul**
+  (`BENJI_PREP_MAX`), és a hoston van „Indítás most" gomb — egy beragadt telefon ne állítsa meg.
+- A host „Kép betöltése… N / M kész" + avatarok; a telefon „Nálad kész — várjuk a többieket…".
+- A lobby-init a `benjiReady`-t is nullázza.
+Teszt: `benji_test.js` 3c. blokk (1/2 kész → vár, se kérdés, se óra; a második jelzésre indul; a 960-as
+bélyeg 404 → a telefon az 500-ast rajzolja).
